@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'none'">
+  <title>퇴근 타이머</title><link rel="stylesheet" href="afterwork.css">
+</head>
+<body>
+  <canvas id="fx"></canvas>
+  <div id="card" class="card">
+    <div id="label">퇴근까지</div>
+    <div id="time">00:00:00</div>
+    <button id="leave" type="button" hidden>퇴근하기</button>
+    <small id="test" hidden>미리보기</small>
+  </div>
+  <script src="afterwork.js"></script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+/* Optional dark appearance. The light workspace remains the default. */
+:root[data-mode="dark"] {
+  color-scheme:dark;
+  --paper:#191919;
+  --card:#252525;
+  --ink:#f1f1f1;
+  --muted:#b6b6b6;
+  --line:#3d3d3d;
+  --navy:#1c1c1c;
+  --shadow:0 14px 30px -24px #000b;
+  --accent:#8cb9ee;
+  --accent-dark:#a9d0ff;
+  --accent-soft:#2a405a;
+  --dark-panel:#2d2d2d;
+}
+:root[data-mode="dark"][data-theme="green"] { --accent:#81d8bb; --accent-dark:#a4ead0; --accent-soft:#313131; }
+:root[data-mode="dark"][data-theme="pink"] { --accent:#eaa9c2; --accent-dark:#f4c3d5; --accent-soft:#503c4b; }
+:root[data-mode="dark"][data-theme="purple"] { --accent:#bfaaed; --accent-dark:#d3c1f5; --accent-soft:#403c59; }
+:root[data-mode="dark"][data-theme="orange"] { --accent:#f0ab83; --accent-dark:#f5c4a6; --accent-soft:#514136; }
+:root[data-mode="dark"] body,:root[data-mode="dark"] html { background:var(--paper); color:var(--ink); }
+:root[data-mode="dark"] #sidebar { background:#202020; border-color:var(--line); }
+:root[data-mode="dark"] .brand,:root[data-mode="dark"] .privacy { border-color:var(--line); }
+:root[data-mode="dark"] .brand-mark,:root[data-mode="dark"] .titlebar-mark { background:#393939; }
+:root[data-mode="dark"] .brand small,:root[data-mode="dark"] .privacy { color:var(--muted); }
+:root[data-mode="dark"] .nav-group>button,:root[data-mode="dark"] .nav-children button { color:#cecece; }
+:root[data-mode="dark"] .nav-group>button:hover,:root[data-mode="dark"] .nav-children button:hover { background:#2f2f2f; color:#fff; }
+:root[data-mode="dark"] .nav-group>button.active,:root[data-mode="dark"] .nav-children button.active { background:var(--accent-soft); color:var(--accent-dark); }
+:root[data-mode="dark"] main>header { border-color:var(--line); }
+:root[data-mode="dark"] .clock strong { color:var(--ink); }
+:root[data-mode="dark"] body.windows-chrome #appTitlebar,:root[data-mode="dark"] body.preview #appTitlebar { background:#1f1f1f; color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] #titlebarSchool { color:var(--muted); }
+:root[data-mode="dark"] .titlebar-divider { background:var(--line); }
+:root[data-mode="dark"] .titlebar-local { background:#2c2c2c; border-color:var(--line); color:#d0d0d0; }
+:root[data-mode="dark"] .card,:root[data-mode="dark"] .dashboard-editor { background:var(--card); border-color:var(--line); }
+:root[data-mode="dark"] .dashboard .card:not(.tasks) { border-top-color:var(--accent); }
+:root[data-mode="dark"] .dashboard .tasks { background:var(--accent-soft); }
+:root[data-mode="dark"] .dashboard-editor-row { background:var(--dark-panel); border-color:var(--line); }
+:root[data-mode="dark"] .dashboard-editor-row select,:root[data-mode="dark"] .quick input,:root[data-mode="dark"] .quick textarea,:root[data-mode="dark"] .field input,:root[data-mode="dark"] .field textarea,:root[data-mode="dark"] .field select,:root[data-mode="dark"] #alarmOutput,:root[data-mode="dark"] .dashboard-memo-edit textarea,:root[data-mode="dark"] .dashboard-inline-edit input { background:#202020; color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .row,:root[data-mode="dark"] .dashboard-memo { border-color:var(--line); }
+:root[data-mode="dark"] .task-title.done { color:#9d9d9d; }
+:root[data-mode="dark"] .ghost,:root[data-mode="dark"] .tabs button { background:var(--dark-panel); color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .ghost:hover,:root[data-mode="dark"] .tabs button:hover { border-color:var(--accent); color:var(--accent-dark); }
+:root[data-mode="dark"] .primary,:root[data-mode="dark"] .quick button { color:#1b1b1b; }
+:root[data-mode="dark"] .calendar-grid .today { background:var(--accent); color:#1b1b1b; }
+:root[data-mode="dark"] .web-link { background:var(--dark-panel); color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .notice,:root[data-mode="dark"] .preview-limited { background:#2e2e2e; color:#dadada; border-color:var(--line); border-left-color:var(--accent); }
+:root[data-mode="dark"] .preview-limited p { color:var(--muted); }
+:root[data-mode="dark"] .field label,:root[data-mode="dark"] .record-field>span { color:#cecece; }
+:root[data-mode="dark"] .period-panel,:root[data-mode="dark"] dialog { background:var(--card); color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .period-summary span,:root[data-mode="dark"] .secret { background:var(--dark-panel); color:var(--ink); }
+:root[data-mode="dark"] .period-edit-row input { background:#202020; color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .period-editor-head,:root[data-mode="dark"] .period-editor-footer { border-color:var(--line); }
+:root[data-mode="dark"] .record-workspace { --workspace-tint:#303030; --workspace-edge:var(--accent); }
+:root[data-mode="dark"] .workspace-head { background:linear-gradient(115deg,#2e2e2e,var(--card) 65%); border-color:var(--line); border-left-color:var(--accent); }
+:root[data-mode="dark"] .workspace-head p,:root[data-mode="dark"] .record-form-intro p,:root[data-mode="dark"] .record-local { color:var(--muted); }
+:root[data-mode="dark"] .workspace-main,:root[data-mode="dark"] .workspace-editor { background:var(--card); border-color:var(--line); }
+:root[data-mode="dark"] .workspace-editor { border-top-color:var(--accent); }
+:root[data-mode="dark"] .record-field input,:root[data-mode="dark"] .record-field select,:root[data-mode="dark"] .record-field textarea,:root[data-mode="dark"] .period-filter input { background:#202020; color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .record-item,:root[data-mode="dark"] .board-item,:root[data-mode="dark"] .day-event,:root[data-mode="dark"] .month-day { background:var(--dark-panel); color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .record-item { border-top-color:var(--accent); }
+:root[data-mode="dark"] .record-item p,:root[data-mode="dark"] .board-item p,:root[data-mode="dark"] .day-event p,:root[data-mode="dark"] .timeline-entry p,:root[data-mode="dark"] .record-chip { color:#d2d2d2; }
+:root[data-mode="dark"] .record-board>section,:root[data-mode="dark"] .record-summary>div,:root[data-mode="dark"] .timeline-entry>div,:root[data-mode="dark"] .week-entry { background:var(--dark-panel); }
+:root[data-mode="dark"] .record-table th,:root[data-mode="dark"] .week-table thead th,:root[data-mode="dark"] .week-table tbody th { background:var(--dark-panel); color:#cfcfcf; }
+:root[data-mode="dark"] .record-table td,:root[data-mode="dark"] .week-table td,:root[data-mode="dark"] .week-table th { border-color:var(--line); }
+:root[data-mode="dark"] .record-table td small,:root[data-mode="dark"] .record-table th,:root[data-mode="dark"] .month-weekday { color:var(--muted); }
+:root[data-mode="dark"] .month-day:hover,:root[data-mode="dark"] .month-day.selected { background:var(--accent-soft); border-color:var(--accent); }
+:root[data-mode="dark"] .record-upload { background:var(--dark-panel); border-color:var(--line); }
+:root[data-mode="dark"] .record-upload>label,:root[data-mode="dark"] .record-upload>small { color:var(--muted); }
+:root[data-mode="dark"] .record-attachment { background:#202020; border-color:var(--line); }
+:root[data-mode="dark"] .budget-workspace,:root[data-mode="dark"] .memo-workspace { background:var(--card); color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .budget-workspace { --budget-line:var(--line); --budget-green:var(--accent); }
+:root[data-mode="dark"] .budget-tabs,:root[data-mode="dark"] .memo-tabs { background:#1e1e1e; }
+:root[data-mode="dark"] .budget-tabs button,:root[data-mode="dark"] .memo-tabs button { background:transparent; color:#cbcbcb; }
+:root[data-mode="dark"] .budget-tabs button[aria-selected="true"],:root[data-mode="dark"] .memo-tabs button[aria-selected="true"] { background:var(--accent-soft); color:var(--accent-dark); }
+:root[data-mode="dark"] .budget-summary>div,:root[data-mode="dark"] .budget-section,:root[data-mode="dark"] .budget-chart,:root[data-mode="dark"] .budget-history,:root[data-mode="dark"] .memo-annual-item,:root[data-mode="dark"] .memo-book-form,:root[data-mode="dark"] .memo-book-groups>section { background:var(--dark-panel); border-color:var(--line); }
+:root[data-mode="dark"] .budget-summary strong { color:var(--ink); }
+:root[data-mode="dark"] .budget-workspace input,:root[data-mode="dark"] .budget-workspace select,:root[data-mode="dark"] .budget-workspace textarea,:root[data-mode="dark"] .memo-workspace input,:root[data-mode="dark"] .memo-workspace select,:root[data-mode="dark"] .memo-workspace textarea { background:#202020; color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .budget-workspace button,:root[data-mode="dark"] .memo-book-form #memoBookCancel,:root[data-mode="dark"] .memo-free-form #memoFreeCancel { background:#2c2c2c; color:var(--ink); border-color:var(--line); }
+:root[data-mode="dark"] .memo-annual-add button,:root[data-mode="dark"] .memo-book-form button[type="submit"],:root[data-mode="dark"] .memo-free-form button[type="submit"],:root[data-mode="dark"] .memo-annual-item form button[type="submit"] { background:var(--accent); color:#1b1b1b; }
+:root[data-mode="dark"] .budget-summary small,:root[data-mode="dark"] .budget-summary span,:root[data-mode="dark"] .budget-header span,:root[data-mode="dark"] .budget-header label,:root[data-mode="dark"] .budget-description,:root[data-mode="dark"] .budget-section-head p,:root[data-mode="dark"] .budget-months,:root[data-mode="dark"] .memo-help { color:var(--muted); }
+:root[data-mode="dark"] .budget-progress { background:#434343; }
+:root[data-mode="dark"] .budget-entry-list td,:root[data-mode="dark"] .budget-history td,:root[data-mode="dark"] .memo-book-table td { border-color:var(--line); }
+:root[data-mode="dark"] .budget-chart svg line { stroke:#4f4f4f; }
+:root[data-mode="dark"] .budget-chart svg polyline { stroke:var(--accent); }
+:root[data-mode="dark"] .budget-chart svg circle { fill:var(--accent); }
+:root[data-mode="dark"] .memo-free-card.cream,:root[data-mode="dark"] .notes-workspace .note-cream { background:#4c4734; color:var(--ink); }
+:root[data-mode="dark"] .memo-free-card.mint,:root[data-mode="dark"] .notes-workspace .note-mint { background:#333333; color:var(--ink); }
+:root[data-mode="dark"] .memo-free-card.lilac,:root[data-mode="dark"] .notes-workspace .note-lilac { background:#403b53; color:var(--ink); }
+:root[data-mode="dark"] .memo-free-card.sky,:root[data-mode="dark"] .notes-workspace .note-sky { background:#363636; color:var(--ink); }
+:root[data-mode="dark"] .memo-free-card p,:root[data-mode="dark"] .memo-free-card small,:root[data-mode="dark"] .memo-free-card button { color:#eaeaea; }
+:root[data-mode="dark"] .preview-action { background:#2c2c2c; color:var(--ink); border-color:var(--line); }
+
+:root[data-mode="dark"] { --soft-ink:#bbbbbb; --mid-ink:#dddddd; --edge-card:#3b3b3b; --edge-input:#4d4d4d; --nav-ink:#d5d5d5; --surface:#272727; --surface-2:#222222; }
+
+/* ---- Neutral flat dark (v8) ---- */
+:root[data-mode="dark"] { --paper:#161616; --card:#212121; --line:#363636; --navy:#101010; --dark-panel:#2a2a2a; --ink:#ececec; --muted:#a8a8a8; --accent:#3f7ae0; --accent-dark:#8db6f6; --accent-soft:#1f2c44; --shadow:0 12px 26px -22px #000c; --soft-ink:#b4b4b4; --mid-ink:#dcdcdc; --edge-card:#363636; --edge-input:#4a4a4a; --nav-ink:#cfcfcf; --surface:#262626; --surface-2:#1d1d1d; }
+:root[data-mode="dark"] .primary,:root[data-mode="dark"] .quick button,:root[data-mode="dark"] .record-editor-dialog .primary { color:#fff; }
+:root[data-mode="dark"] .dashboard .card:not(.tasks) { border-top-color:var(--line); }
+:root[data-mode="dark"] .dashboard .tasks { background:#1e2a40; }
+:root[data-mode="dark"] .record-workspace .workspace-kicker,:root[data-mode="dark"] .record-workspace .workspace-count,:root[data-mode="dark"] .workspace-count strong,:root[data-mode="dark"] .month-toolbar button,:root[data-mode="dark"] .month-day-events small { color:var(--accent-dark); }
+:root[data-mode="dark"] .wb-dday,:root[data-mode="dark"] .wb-week li.today,:root[data-mode="dark"] .wb-bar.cur i { background:var(--accent); color:#fff; }
+:root[data-mode="dark"] .wb-week li.today time,:root[data-mode="dark"] .wb-week li.today span { color:#fff; }
+:root[data-mode="dark"] .mo-month .mo-add:hover { color:#111; }
+/* flat cards, both themes */
+.dashboard .card:not(.tasks) { border-top-width:1px; }
+.dashboard .card,.week-banner>div { border-radius:14px; }
+
+/* 홈 정돈: 어두운 화면에서도 '오늘 할 일' 카드를 다른 카드와 같은 색으로 */
+:root[data-mode="dark"] .dashboard .tasks { background:var(--dark-panel,var(--card)); }
+

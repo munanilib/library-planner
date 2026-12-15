@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'none'">
+  <title>사서교사 교무수첩</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="dark.css"><link rel="stylesheet" href="extras.css">
+</head>
+<body>
+  <div id="appTitlebar" aria-label="앱 상단바">
+    <span class="titlebar-mark">L<span>.</span></span>
+    <strong id="titlebarName">사서교사 교무수첩</strong>
+    <span class="titlebar-divider" aria-hidden="true"></span>
+    <span id="titlebarSchool">처음 설정</span>
+    <span class="titlebar-spacer"></span>
+    <button type="button" id="winPin" class="titlebar-pin" aria-label="항상 위 · 투명도" title="항상 위 · 투명도"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 5 3 3H7l3-3z"/><path d="M12 12v8"/></svg></button><span class="titlebar-local" title="업무 기록은 이 PC에만 저장돼요"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>이 PC에 저장</span>
+  </div>
+  <div id="winPop" class="win-pop" hidden role="dialog" aria-label="창 옵션"><h4>창 옵션</h4><div class="wp-row"><span>항상 위에 표시</span><span class="wp-sw"><input type="checkbox" id="winTopSw" aria-label="항상 위에 표시"><i></i></span></div><div class="wp-op"><div class="wp-row"><span>투명도</span><b id="winOpVal">100%</b></div><input type="range" id="winOp" min="30" max="100" step="5" aria-label="창 투명도" disabled></div><small>항상 위를 켜면 투명도를 조절할 수 있어요.</small></div>
+  <aside id="sidebar">
+    <div class="brand"><span class="brand-mark">L<span>.</span></span><div><strong>사서교사</strong><small>교무수첩</small></div><button id="sidebarToggle" aria-label="사이드바 접기">☰</button></div>
+    <nav id="nav"></nav>
+    <div class="privacy">🔒 업무 데이터는 이 PC에만 저장됩니다.</div>
+  </aside>
+  <main>
+    <header><div><p id="crumb">HOME</p><h1 id="pageTitle">오늘의 대시보드</h1></div><div class="clock"><strong id="clock">00:00:00</strong><span id="dateLabel"></span><em id="dday">D-day 없음</em></div></header>
+    <section id="view"></section>
+  </main>
+  <div id="toast" role="status"></div>
+  <dialog id="modal"><form method="dialog"><button class="dialog-close" value="cancel">×</button><div id="modalBody"></div></form></dialog>
+  <dialog id="memoDialog" aria-label="빠른 메모"></dialog>
+  <dialog id="weatherDialog" aria-label="날씨 지역 설정"></dialog>
+  <dialog id="periodDialog"><div id="periodDialogBody"></div></dialog>
+  <script src="record-pages.js"></script>
+  <script src="budget-pages.js"></script>
+  <script src="memo-pages.js"></script>
+  <script src="tools-pages.js"></script>
+  <script src="app.js"></script>
+  <script src="extras.js"></script>
+</body>
+</html>

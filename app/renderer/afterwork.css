@@ -1,0 +1,47 @@
+@font-face { font-family: "Jua"; src: url("fonts/Jua-Regular.ttf") format("truetype"); font-display: block; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: "Jua", "Malgun Gothic", sans-serif; user-select: none; }
+#fx { position: fixed; inset: 0; pointer-events: none; }
+/* 수첩 모양 카드: 점 무늬 종이 + 바느질 테두리 + 책갈피 리본 */
+.card {
+  --paper: #fffaf1; --paper2: #fbeedb; --ink: #6b4a2b; --stitch: #e0c39a; --tile: #fff; --tileInk: #5b3d22; --accent: #f08a6c;
+  position: fixed; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(3px * var(--s, 1));
+  background: radial-gradient(circle, rgba(200, 160, 110, .16) 1px, transparent 1.5px) 0 0 / 12px 12px, linear-gradient(180deg, var(--paper), var(--paper2));
+  border-radius: calc(20px * var(--s, 1)); color: var(--ink);
+  box-shadow: 0 6px 18px rgba(90, 60, 30, .25), 0 0 0 2px #e8cfa8, inset 0 -4px 0 rgba(224, 195, 154, .5);
+  -webkit-app-region: drag; cursor: grab; transition: background .6s, color .6s;
+}
+.card::before { content: ""; position: absolute; inset: 4px; border: 2px dashed var(--stitch); border-radius: calc(16px * var(--s, 1)); pointer-events: none; transition: border-color .6s; }
+.card::after { content: ""; position: absolute; top: -3px; right: calc(20px * var(--s, 1)); width: calc(12px * var(--s, 1)); height: calc(22px * var(--s, 1)); background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); transition: background .6s; }
+#label { font-size: calc(12px * var(--s, 1)); font-weight: 400; letter-spacing: .5px; padding: calc(2px * var(--s, 1)) calc(10px * var(--s, 1)); border-radius: 999px; background: rgba(240, 138, 108, .16); color: var(--ink); }
+#label::before { content: "🕓 "; }
+#time { display: flex; align-items: center; gap: calc(2px * var(--s, 1)); font-size: calc(27px * var(--s, 1)); font-weight: 400; font-variant-numeric: tabular-nums; line-height: 1; }
+#time[hidden] { display: none; }
+#time .t { color: var(--tileInk); padding: 0 calc(2px * var(--s, 1)); text-shadow: 0 2px 0 rgba(255, 255, 255, .7); }
+#time i { font-style: normal; color: var(--accent); font-weight: 400; transform: translateY(-1px); }
+#time .plus { color: var(--accent); }
+@keyframes blink { 50% { opacity: .25; } }
+#time.msg { font-size: calc(18px * var(--s, 1)); font-weight: 400; color: #e46a3c; animation: rise .5s ease-out; }
+@keyframes rise { from { transform: translateY(8px) scale(.85); opacity: 0; } }
+#leave {
+  -webkit-app-region: no-drag; cursor: pointer; border: 0; border-radius: 999px; padding: calc(4px * var(--s, 1)) calc(18px * var(--s, 1));
+  font: 400 calc(15px * var(--s, 1)) inherit; color: #fff; background: linear-gradient(180deg, #86cf92, #56a866);
+  box-shadow: 0 3px 0 #3f8650, 0 0 0 3px rgba(255,255,255,.7); position: relative; overflow: hidden; z-index: 1;
+}
+#leave::before { content: "🎒 "; }
+#leave:active { transform: translateY(2px); box-shadow: 0 1px 0 #3f8650; }
+#leave:focus-visible { outline: 3px solid #f4c84a; outline-offset: 2px; }
+#leave::after { content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.65), transparent); animation: shine 2.4s ease-in-out infinite; }
+@keyframes shine { 0% { left: -60%; } 55%, 100% { left: 130%; } }
+#test { position: absolute; top: 8px; left: 16px; font-size: 10px; opacity: .55; }
+/* 단계별 색 */
+.card.final #time .t { animation: pop 1s ease-in-out infinite; color: #d0622f; }
+@keyframes pop { 50% { transform: scale(1.08); } }
+.card.ready { --paper: #f4fff2; --paper2: #e2f4dc; --stitch: #a9d8a6; --accent: #6dbb7a; }
+.card.pout { --paper: #fff7ec; --paper2: #fde5c7; --stitch: #eebb7c; --accent: #e99a4c; }
+.card.overtime { --paper: #fff0ee; --paper2: #fbd3ce; --stitch: #ec9a92; --accent: #e0544a; --tileInk: #9a241e; --ink: #8e1f1b; box-shadow: 0 6px 20px rgba(200, 40, 30, .35), 0 0 0 2px #f0b1aa, inset 0 -4px 0 rgba(236, 154, 146, .45); }
+.card.overtime #label { background: rgba(224, 84, 74, .16); }
+.card.overtime #label::before { content: "🔥 "; }
+.card.overtime #leave { background: linear-gradient(180deg, #f08a7d, #d4564a); box-shadow: 0 3px 0 #a63a30, 0 0 0 3px rgba(255,255,255,.7); }
+.card.party { --paper: #fffbe8; --paper2: #ffefb8; --stitch: #f1cf68; --accent: #f4b63a; }
+.card.party #label::before { content: "🎉 "; }
+@media (prefers-reduced-motion: reduce) { #leave::after, .card.final #time .t, #time i { animation: none; } }
