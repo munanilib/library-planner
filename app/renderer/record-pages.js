@@ -75,7 +75,7 @@ window.RecordPages = (() => {
     const offset=state.ttWeekOffset||0,today=state.today||rotYmd(new Date()),shownDate=rotShift(rotYmd(rotMonday(today)),offset*7),type=rotationType(rotation,shownDate,today),realType=rotationType(rotation,today,today),hasRot=rotationUsed(rows),shown=rows.filter(r=>rotationShows(parse(r).week,type));
     const todayLabel=offset===0?'일월화수목금토'[new Date().getDay()]:'',hue=s=>{let h=0;for(const c of String(s||''))h=(h*31+c.charCodeAt(0))%360;return h},days=['월','화','수','목','금'], periods=['1교시','2교시','3교시','4교시','5교시','6교시','7교시'];
     const bar=hasRot?`<div class="rot-bar"><div class="rot-nav"><button type="button" data-rot-nav="-1">‹ 지난 주</button><strong>${offset===0?'이번 주':offset>0?(offset===1?'다음 주':offset+'주 뒤'):(offset===-1?'지난 주':-offset+'주 전')}</strong><button type="button" data-rot-nav="1">다음 주 ›</button>${offset?'<button type="button" data-rot-nav="0">이번 주로</button>':''}</div><div class="rot-this"><button type="button" data-rot-swap title="이번 주와 다음 주의 격주 수업을 서로 바꿔요">이번 주 ↔ 다음 주 바꾸기</button></div></div>`:'<p class="rot-hint">격주로 수업하시나요? 수업을 추가할 때 "주차"를 "격주"로 정하고 이번 주부터인지 다음 주부터인지 고르면 주마다 번갈아 보여 줘요.</p>';
-    return bar+`<div class="record-table-wrap"><table class="week-table"><thead><tr><th>교시</th>${days.map(d=>`<th class="${d===todayLabel?'today-col':''}">${d}</th>`).join('')}</tr></thead><tbody>${periods.map(p=>`<tr><th>${p}</th>${days.map(d=>{const matches=shown.filter(r=>{const v=parse(r);return v.weekday===d&&v.period===p});return `<td class="${d===todayLabel?'today-col':''}">${matches.map(row=>`<div class="week-entry" style="--tc:${hue(parse(row).group||row.title)}"><strong>${esc(row.title)}</strong><small>${esc(parse(row).group||'')}${['1주','2주'].includes(parse(row).week)?`<span class="week-badge">격주</span>`:''}</small>${actions(row)}</div>`).join('')||`<button type="button" class="week-empty" data-weekday="${d}" data-period="${p}" aria-label="${d}요일 ${p} 수업 추가">+</button>`}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>${rows.some(r=>!parse(r).weekday||!parse(r).period)?`<div class="record-legacy"><h3>요일·교시 미지정 기록</h3>${cards(rows.filter(r=>!parse(r).weekday||!parse(r).period),{fields:[]},esc,empty)}</div>`:''}`;
+    return bar+`<div class="record-table-wrap"><table class="week-table"><thead><tr><th>교시</th>${days.map(d=>`<th class="${d===todayLabel?'today-col':''}">${d}</th>`).join('')}</tr></thead><tbody>${periods.map(p=>`<tr><th>${p}</th>${days.map(d=>{const matches=shown.filter(r=>{const v=parse(r);return v.weekday===d&&v.period===p});return `<td class="${d===todayLabel?'today-col':''}">${matches.map(row=>`<div class="week-entry" style="--tc:${hue(parse(row).group||row.title)}"><strong>${esc(row.title)}</strong><small>${String(parse(row).group||'').replace(/\s+/g,'')===String(row.title||'').replace(/\s+/g,'')?'':esc(parse(row).group||'')}${['1주','2주'].includes(parse(row).week)?`<span class="week-badge">격주</span>`:''}</small>${actions(row)}</div>`).join('')||`<button type="button" class="week-empty" data-weekday="${d}" data-period="${p}" aria-label="${d}요일 ${p} 수업 추가">+</button>`}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>${rows.some(r=>!parse(r).weekday||!parse(r).period)?`<div class="record-legacy"><h3>요일·교시 미지정 기록</h3>${cards(rows.filter(r=>!parse(r).weekday||!parse(r).period),{fields:[]},esc,empty)}</div>`:''}`;
   };
   /* ---- 월간 캘린더: 일정 + 행사 + 업무 ---- */
   const calItems=(date,rows,schedules,layers)=>{
@@ -453,7 +453,12 @@ window.RecordPages = (() => {
     }
     formEl.onsubmit=async e=>{
       e.preventDefault();const data=new FormData(formEl),details={};for(const [key] of plan.fields)if(key!=='amount')details[key]=String(data.get(key)||'').trim();
-      if(plan.kind==='timetable'){const real=rotationType(rotation,state.today,state.today),other=real==='1주'?'2주':'1주';if(details.week==='격주')details.week=details.weekStart==='다음 주부터'?other:real;delete details.weekStart}
+      let rotNote='';
+      if(plan.kind==='timetable'){const real=rotationType(rotation,state.today,state.today),other=real==='1주'?'2주':'1주';if(details.week==='격주'){details.week=details.weekStart==='다음 주부터'?other:real;
+        // 같은 칸에 같은 주 차례의 격주 수업이 이미 있으면, 새 수업은 다른 주 차례로 넣어요(두 주 수업이 한꺼번에 보이지 않게)
+        const editId=Number(data.get('id')||0),mate=rows.find(r=>r.id!==editId&&parse(r).weekday===details.weekday&&parse(r).period===details.period&&parse(r).week===details.week);
+        if(mate&&!rows.some(r=>r.id!==editId&&parse(r).weekday===details.weekday&&parse(r).period===details.period&&parse(r).week===(details.week==='1주'?'2주':'1주'))){details.week=details.week==='1주'?'2주':'1주';rotNote=` 같은 칸의 "${mate.title}" 수업과 주가 겹쳐서 ${details.week===real?'이번 주':'다음 주'}부터로 넣었어요.`}}
+        delete details.weekStart}
       const saved=await guard(()=>api.saveRecord({id:data.get('id')||null,module,section,title:data.get('title'),recordDate:data.get('recordDate'),amount:data.get('amount'),content:data.get('content'),details}));
       if(!saved)return;
       const recordId=Number(data.get('id')||saved.lastInsertRowid);
@@ -462,7 +467,7 @@ window.RecordPages = (() => {
         try{await api.addAttachment({recordId,fileName:file.name,mimeType:file.type,bytes:new Uint8Array(await file.arrayBuffer())})}
         catch(error){formEl.elements.namedItem('id').value=recordId;toast(`기록은 저장했지만 첨부 실패: ${error.message}`,true);await showAttachments(recordId);return}
       }
-      toast(data.get('id')?'기록을 수정했습니다.':'기록을 저장했습니다.');await route(module,section);
+      toast((data.get('id')?'기록을 수정했습니다.':'기록을 저장했습니다.')+rotNote);await route(module,section);
     };
     document.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>{const row=rows.find(r=>r.id===Number(button.dataset.edit));if(row)openEditor(row)});
     document.querySelector('#recordCancel').onclick=()=>editorDialog.close();

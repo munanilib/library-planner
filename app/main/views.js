@@ -56,7 +56,22 @@ function createViews({ app, getMain, setting, putSetting, preload, rendererDir, 
   const guardNav = w => { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault()); };
   // 바탕화면 캐릭터(아이콘 모드)
   let afterwork = null;
-  const pets = createPets({ app, rendererDir, preload, prefs, savePrefs, scriptDir, hiddenPets: () => afterwork ? afterwork.hiddenPets() : new Set(), setMode: m => setMode(m), onPrefs: saved => { if (alive(widgetWin)) widgetWin.webContents.send('mini:prefs', saved); getMain()?.webContents.send('pet:prefsChanged', saved.pet); } });
+  // 브리핑 확인 기록: { 'YYYY-MM-DD': [{ key, title, at:'HH:MM' }] } — 최근 30일만 남겨요. 모두 이 PC의 설정 DB에만 저장돼요.
+  const dayKey = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+  const readLog = () => { try { const v = JSON.parse(setting('brief_log') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+  const briefLog = {
+    today: () => readLog()[dayKey()] || [],
+    seen: key => (readLog()[dayKey()] || []).some(x => x.key === key),
+    mark: (key, title) => {
+      const log = readLog(), day = dayKey(), now = new Date();
+      const list = (log[day] || []).filter(x => x.key !== key);
+      list.push({ key, title, at: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` });
+      log[day] = list.slice(-60);
+      const keep = Object.keys(log).sort().slice(-30), out = {}; for (const k of keep) out[k] = log[k];
+      putSetting('brief_log', JSON.stringify(out));
+    }
+  };
+  const pets = createPets({ app, rendererDir, preload, prefs, savePrefs, scriptDir, briefLog, hiddenPets: () => afterwork ? afterwork.hiddenPets() : new Set(), setMode: m => setMode(m), onPrefs: saved => { if (alive(widgetWin)) widgetWin.webContents.send('mini:prefs', saved); getMain()?.webContents.send('pet:prefsChanged', saved.pet); } });
   petIds = pets.ids;
   afterwork = createAfterwork({ prefs, savePrefs, pets, rendererDir, preload, holidays });
 
@@ -193,7 +208,10 @@ function createViews({ app, getMain, setting, putSetting, preload, rendererDir, 
   const start = () => { watchPresence(); afterwork.start(); const s = prefs().startMode; if (s !== 'full') setMode(s); return s; };
   const stop = () => { if (presence) { presence.kill(); presence = null; } afterwork.stop(); pets.stop(); };
 
-  return { register, setMode, onMainClose, notifyAlarm, refreshMini, start, stop, prefs, mode: () => mode };
+  // 캐릭터 보이기/숨기기(트레이·단축키): 보이면 숨기고, 숨어 있으면 아이콘 모드로 띄워요
+  const togglePets = () => pets.toggle();
+  const brief = item => pets.brief(item);
+  return { register, setMode, onMainClose, notifyAlarm, refreshMini, start, stop, prefs, mode: () => mode, togglePets, brief, briefLog, petsVisible: () => pets.isVisible() };
 }
 
 module.exports = { createViews, cleanPrefs, MODES, CLOSE_ACTIONS, LAYOUTS, ITEMS };

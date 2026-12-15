@@ -12,7 +12,7 @@ const { MAX_PETS, randomCharacter, nextPetId } = require('./pet-prefs');
 
 const BUBBLE = 210;    // 캐릭터 위 말풍선 자리(px). 급식 메뉴 전체가 들어가게
 
-function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPrefs, scriptDir, hiddenPets = () => new Set() }) {
+function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPrefs, scriptDir, hiddenPets = () => new Set(), briefLog = null }) {
   const manifest = JSON.parse(fs.readFileSync(path.join(rendererDir, 'pets3', 'manifest.json'), 'utf8'));
   const chars = Object.fromEntries(manifest.characters.map(c => [c.id, c]));
   const ids = manifest.characters.map(c => c.id);
@@ -20,6 +20,8 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   const wins = new Map();          // 펫 id → { win, last, frameKey }
   let visible = false, presenting = false, tick = null, lastTick = 0, world = null, rawWins = [], randomized = false, saveTimer = null;
   let panel = null, panelFor = null, drag = null;
+  // 캐릭터 창 하나로 브리핑(확인 버튼)과 질문(입력칸)을 같이 해요. panelMode: 'home' | 'brief'
+  let panelMode = 'home', briefs = [], panelHold = false;   // panelHold: 파일 고르는 창이 떠 있는 동안 캐릭터 창을 닫지 않아요
   const inside = new Set();
   // 퇴근 이벤트: 타이머 발판(화면 좌표), 이벤트 때만 잠깐 부른 캐릭터
   let timerRect = null, awExtra = [], awState = null;
@@ -131,19 +133,22 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   function hide() {
     visible = false; stopTick(); stopWorld(); savePositions();
     for (const p of wins.values()) if (alive(p.win)) p.win.hide();
-    if (alive(panel)) panel.hide();
+    if (alive(panel) && panelMode !== 'brief') panel.hide();   // 확인 안 한 브리핑 창은 남겨 둬요
   }
   // 전체 화면·발표 중에는 숨기고 멈춰요(CPU 아끼기)
   function setPresenting(on) {
     presenting = on;
     if (on) { stopTick(); for (const p of wins.values()) if (alive(p.win)) p.win.hide(); if (alive(panel)) panel.hide(); }
-    else if (visible) { for (const p of wins.values()) if (alive(p.win)) p.win.showInactive(); startTick(); }
+    else {
+      if (visible) { for (const p of wins.values()) if (alive(p.win)) p.win.showInactive(); startTick(); }
+      if (briefs.length) showBrief();                             // 발표 중에 쌓인 브리핑은 끝난 뒤에 보여 줘요
+    }
   }
   // 장시간 업무: 50분 넘게 쉬지 않고 일하면(5분 넘게 자리 비우면 다시 세요) 캐릭터가 휴식을 권해요
   let workStart = Date.now();
   setInterval(() => {
     if (powerMonitor.getSystemIdleTime() >= 300) { workStart = Date.now(); return; }
-    if (visible && !presenting && Date.now() - workStart >= 50 * 60e3) { workStart = Date.now(); bubble('50분 넘게 일하셨어요. 잠깐 일어나서 기지개 켜고 물 한 잔 어때요? ☕', 'break'); }
+    if (visible && !presenting && Date.now() - workStart >= 50 * 60e3) { workStart = Date.now(); brief({ key: 'break:' + Date.now(), title: '쉬어 갈 시간', lines: ['50분 넘게 일하셨어요. 잠깐 일어나서 기지개 켜고 물 한 잔 어때요? ☕'], kind: 'break', log: false }); }
   }, 60e3).unref();
   // 절전에서 돌아오면 시간이 크게 뛰지 않게 하고 세상을 다시 읽어요
   powerMonitor.on('resume', () => { lastTick = Date.now(); if (visible) { applyWorld(); startWorld(); } });
@@ -169,28 +174,72 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   const removePet = id => { const c = cfg(); if (c.list.length < 2) return; update({ list: c.list.filter(e => e.id !== id) }); };
   const setCharacter = (id, character) => { const c = cfg(); update({ list: c.list.map(e => e.id === id ? { ...e, character: character || randomCharacter(ids, c.list.map(x => x.character)) } : e) }); };
 
-  /* ---- 오늘 요약 창 ---- */
+  /* ---- 캐릭터 창: 오늘 요약 + 물어보기(입력칸) + 브리핑(확인 버튼) ---- */
+  function makePanel() {
+    if (alive(panel)) return panel;
+    panel = new BrowserWindow({ width: 340, height: 420, frame: false, transparent: true, resizable: false, skipTaskbar: true, show: false, minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, title: '캐릭터 창', backgroundColor: '#00000000', webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    panel.setAlwaysOnTop(true, 'floating');
+    panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    panel.webContents.on('will-navigate', e => e.preventDefault());
+    // 다른 곳을 누르면 닫혀요. 단, 브리핑은 확인을 눌러야만 닫혀요.
+    panel.on('blur', () => { if (alive(panel) && panelMode !== 'brief' && !panelHold) panel.hide(); });
+    panel.on('closed', () => { panel = null; });
+    panel.loadFile(path.join(rendererDir, 'mini.html'), { query: { view: 'panel' } });
+    return panel;
+  }
+  const leaderId = () => petList()[0]?.id || null;
+  const panelState = () => ({ mode: panelMode, brief: panelMode === 'brief' ? briefs[0] || null : null, left: Math.max(0, briefs.length - 1), name: (engine.pet(panelFor) || engine.pet(leaderId()))?.c.name || '교무수첩', seen: briefLog ? briefLog.today() : [] });
+  function sendPanel() { if (alive(panel)) panel.webContents.send('panel:state', panelState()); }
   function openPanel(id) {
-    panelFor = id;
-    if (!alive(panel)) {
-      panel = new BrowserWindow({ width: 320, height: 420, frame: false, transparent: true, resizable: false, skipTaskbar: true, show: false, minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, title: '오늘 요약', backgroundColor: '#00000000', webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true } });
-      panel.setAlwaysOnTop(true, 'floating');
-      panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      panel.webContents.on('will-navigate', e => e.preventDefault());
-      panel.on('blur', () => { if (alive(panel)) panel.hide(); });
-      panel.on('closed', () => { panel = null; });
-      panel.loadFile(path.join(rendererDir, 'mini.html'), { query: { view: 'panel' } });
-    } else panel.webContents.send('mini:refresh');
+    if (panelMode === 'brief' && briefs.length) { showBrief(); return; }   // 브리핑이 남아 있으면 그것부터
+    panelFor = id || leaderId(); panelMode = 'home';
+    makePanel(); sendPanel(); panel.webContents.send('mini:refresh');
   }
   function placePanel(size) {
-    const pet = engine.pet(panelFor); if (!alive(panel) || !pet) return;
-    const area = engine.areaAt(pet.x);
-    const w = Math.round(Math.min(360, Math.max(240, Number(size?.w) || 320))), h = Math.round(Math.min(area.bottom - area.top - 16, Math.max(120, Number(size?.h) || 400)));
-    const top = pet.y - pet.size;
-    const x = Math.round(Math.min(Math.max(pet.x - w / 2, area.left), area.right - w));
-    const y = Math.round(top - h - 8 >= area.top ? top - h - 8 : Math.min(pet.y + 8, area.bottom - h));
+    if (!alive(panel)) return;
+    const pet = visible ? engine.pet(panelFor) : null;
+    const w = Math.round(Math.min(380, Math.max(260, Number(size?.w) || 340)));
+    let x, y, h;
+    if (pet) {
+      const area = engine.areaAt(pet.x);
+      h = Math.round(Math.min(area.bottom - area.top - 16, Math.max(120, Number(size?.h) || 400)));
+      const top = pet.y - pet.size;
+      x = Math.round(Math.min(Math.max(pet.x - w / 2, area.left), area.right - w));
+      y = Math.round(top - h - 8 >= area.top ? top - h - 8 : Math.min(pet.y + 8, area.bottom - h));
+    } else {                                                       // 캐릭터가 안 보이면(큰 창·위젯 모드) 화면 오른쪽 아래에 띄워요
+      const a = screen.getPrimaryDisplay().workArea;
+      h = Math.round(Math.min(a.height - 16, Math.max(120, Number(size?.h) || 400)));
+      x = a.x + a.width - w - 16; y = a.y + a.height - h - 16;
+    }
     panel.setBounds({ x, y, width: w, height: h });
     if (!panel.isVisible() && !presenting) { panel.show(); panel.focus(); }
+  }
+  // 브리핑: { key, title, lines:[...], kind, log } — 캐릭터가 달려와 반응하고, 확인 버튼이 있는 창으로 전해요.
+  // 확인을 누르면 본 것으로 기록해요(log:false인 가벼운 안내는 기록하지 않아요).
+  function brief(item) {
+    const b = { key: String(item?.key || Date.now()), title: String(item?.title || '알림').slice(0, 60), lines: (Array.isArray(item?.lines) ? item.lines : [String(item?.text || '')]).map(x => String(x).slice(0, 300)).filter(Boolean).slice(0, 14), kind: String(item?.kind || ''), log: item?.log !== false };
+    if (!b.lines.length) return false;
+    if (briefs.some(x => x.key === b.key)) return true;            // 같은 브리핑은 한 번만
+    if (b.log && briefLog?.seen(b.key)) return true;               // 오늘 이미 확인한 브리핑
+    briefs.push(b);
+    if (visible && engine.pets.size) { const id = engine.alert(b.kind, ''), p = wins.get(id); panelFor = id; if (p && alive(p.win) && !presenting) p.win.showInactive(); }
+    showBrief();
+    return true;
+  }
+  function showBrief() {
+    if (!briefs.length) return;
+    panelMode = 'brief'; if (!engine.pet(panelFor)) panelFor = leaderId();
+    makePanel(); sendPanel();
+    if (alive(panel) && !panel.webContents.isLoading() && !presenting) panel.webContents.send('mini:refresh');
+  }
+  function briefDone(key) {
+    const i = briefs.findIndex(b => b.key === String(key)); if (i < 0) return panelState();
+    const [b] = briefs.splice(i, 1);
+    if (b.log) briefLog?.mark(b.key, b.title);
+    if (briefs.length) { sendPanel(); return panelState(); }
+    panelMode = 'home';
+    if (alive(panel)) panel.hide();
+    return panelState();
   }
 
   /* ---- 오른쪽 클릭 메뉴 ---- */
@@ -203,7 +252,7 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
     const check = (label, key) => ({ label, type: 'checkbox', checked: !!c[key], click: item => update({ [key]: item.checked }) });
     return Menu.buildFromTemplate([
       { label: ch.name, enabled: false },
-      { label: '오늘 요약 보기', click: () => openPanel(id) },
+      { label: '캐릭터 창 열기 (오늘 요약·물어보기)', click: () => openPanel(id) },
       { label: '행동 시키기', submenu: [{ label: `${ch.name}만의 행동`, enabled: false }, ...special.map(k => doIt(k, ch.clips[k].name || k)), { type: 'separator' }, ...COMMON.filter(([k]) => ch.clips[k]).map(([k, l]) => doIt(k, l))] },
       { label: '활동 모드', submenu: radio([['조용한 모드', 'quiet'], ['일반 모드', 'normal'], ['장난꾸러기 모드', 'playful'], ['업무 집중 모드', 'focus']], c.mode, v => update({ mode: v })) },
       { type: 'separator' },
@@ -235,7 +284,11 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
     ipcMain.handle('pet:openPanel', e => { const id = byEvent(e); if (id) openPanel(id); return true; });
     ipcMain.handle('pet:openApp', () => { setMode('full'); return true; });
     ipcMain.handle('panel:size', (_, size) => { placePanel(size); return true; });
-    ipcMain.handle('panel:close', () => { if (alive(panel)) panel.hide(); return true; });
+    ipcMain.handle('panel:close', () => { if (alive(panel) && panelMode !== 'brief') panel.hide(); return true; });
+    ipcMain.handle('panel:state', () => panelState());
+    ipcMain.handle('panel:hold', (_, on) => { panelHold = !!on; if (!on && alive(panel) && !presenting) { panel.show(); panel.focus(); } return true; });
+    ipcMain.handle('brief:done', (_, key) => briefDone(key));
+    ipcMain.handle('pet:brief', (_, x) => brief(x));
     ipcMain.handle('pet:feed', (e, files) => { const id = byEvent(e); if (!id || !Array.isArray(files)) return 0; const ok = files.slice(0, 20).filter(f => typeof f === 'string' && path.isAbsolute(f)); if (ok.length) offer(id, ok); return ok.length; });
     ipcMain.handle('pet:job', (e, token, kind) => runJob(byEvent(e), String(token), String(kind)));
     ipcMain.handle('pet:save', (e, token) => { try { return saveResult(byEvent(e), String(token)); } catch (err) { return null; } });
@@ -287,13 +340,13 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   }
 
   // 알람·안내: 첫 번째 캐릭터가 커서 쪽으로 달려와 캐릭터별로 반응하며 말풍선
+  // 예전 말풍선 안내도 이제 확인 버튼이 있는 캐릭터 창으로 보내요.
   function bubble(text, kind) {
     if (!visible || !engine.pets.size) return false;
-    const id = engine.alert(kind, text), p = wins.get(id);
-    if (p && alive(p.win) && !presenting) p.win.showInactive();
-    return true;
+    return brief({ key: `${kind || 'notice'}:${Date.now()}`, title: kind === 'alarm' ? '알람' : '알림', lines: [String(text)], kind, log: kind === 'alarm' });
   }
   const refresh = () => { for (const p of wins.values()) if (alive(p.win)) p.win.webContents.send('mini:refresh'); if (alive(panel) && panel.isVisible()) panel.webContents.send('mini:refresh'); };
+  const toggle = () => { if (visible) hide(); else setMode('icon'); return visible; };
   const stop = () => { stopTick(); stopWorld(); };
 
   // 퇴근 이벤트 상태 반영: s = { phase, rect, chars:[캐릭터 id], eventMs, celebrateMs, speech } 또는 null
@@ -316,7 +369,7 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   }
   const setTimerRect = rect => { timerRect = rect; applyWorld(); };
   const raise = () => { if (!cfg().top) return; for (const p of wins.values()) if (alive(p.win) && p.win.isVisible()) p.win.moveTop(); };
-  return { register, show, hide, setPresenting, bubble, refresh, update, addPet, ids, stop, isVisible: () => visible, isPresenting: () => presenting, setAfterwork, setTimerRect, raise, sync: () => visible && sync(), manifest };
+  return { register, show, hide, toggle, brief, openPanel, setPresenting, bubble, refresh, update, addPet, ids, stop, isVisible: () => visible, isPresenting: () => presenting, setAfterwork, setTimerRect, raise, sync: () => visible && sync(), manifest };
 }
 
 module.exports = { createPets };

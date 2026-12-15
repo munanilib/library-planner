@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, nativeImage, session, net, powerMonitor, dialog, clipboard, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, Tray, Menu, nativeImage, session, net, powerMonitor, dialog, clipboard, Notification, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -30,6 +30,7 @@ if (process.env.PLANNER_USER_DATA) app.setPath('userData', process.env.PLANNER_U
 const { createViews } = require('./views');
 const todayLib = require('./today');
 const pinLock = require('./pin-lock');
+const extDir = require('./extensions');
 
 let win;
 let views;
@@ -257,6 +258,36 @@ async function miniSummary() {
 }
 
 /* ---- PIN 잠금 ---- */
+// 오늘 일정 브리핑: 컴퓨터를 켜거나(앱 시작) 화면 잠금을 풀거나 절전에서 돌아오면, 아직 확인하지 않았을 때 캐릭터가 확인 버튼이 있는 창으로 알려요.
+function todayBrief(d) {
+  const md = `${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8, 10))}일`, lines = [];
+  if (d.weekday) {
+    const cls = d.classes.filter(r => r.classes.length);
+    lines.push(cls.length ? `📚 수업 ${cls.length}개: ${cls.map(r => `${r.label} ${r.classes.map(todayLib.classLabel).join('·')}`).join(', ')}` : '📚 오늘은 수업이 없어요.');
+    const clash = d.classes.filter(r => r.clash);
+    if (clash.length) lines.push(`⚠️ ${clash.map(r => r.label).join(', ')}에 격주 수업이 겹쳐 있어요. 홈이나 위젯 시간표에서 이번 주 수업을 골라 주세요.`);
+  }
+  for (const s of d.schedule.slice(0, 4)) lines.push(`📅 ${s.time || '종일'} ${String(s.title).replace(/^📚\s*/u, '')}`);
+  if (d.schedule.length > 4) lines.push(`📅 일정 ${d.schedule.length - 4}건 더 있어요.`);
+  const open = d.tasks.filter(t => !t.done);
+  lines.push(open.length ? `✅ 할 일 ${open.length}개: ${open.slice(0, 3).map(t => t.title).join(', ')}${open.length > 3 ? ' 외' : ''}` : '✅ 오늘 할 일이 없어요.');
+  const lunch = d.meal.find(m => /중식/.test(m.type)) || d.meal[0];
+  if (lunch) lines.push(`🍱 ${lunch.dishes.join(', ')}`);
+  if (d.dday) lines.push(`🎯 ${d.dday.title} ${d.dday.label}`);
+  return { key: 'today', title: `${md} 오늘 일정`, lines, kind: 'notice' };
+}
+let todayBriefBusy = false;
+async function maybeTodayBrief() {
+  if (todayBriefBusy || !views || setting('setup_complete') !== 'true') return;
+  if (views.prefs().pin?.bubbles?.morning === false) return;     // 설정 > 캐릭터 안내에서 '아침 안내'를 끄면 안 띄워요
+  if (views.briefLog.seen('today')) return;
+  todayBriefBusy = true;
+  try { const d = await miniSummary(); if (d && !d.locked && !d.error) views.brief(todayBrief(d)); } catch {} finally { todayBriefBusy = false; }
+}
+// 내선번호부: 이 PC의 설정 DB에만 저장해요
+const extData = () => { try { const v = JSON.parse(setting('ext_directory') || 'null'); return v && Array.isArray(v.entries) ? v : { entries: [] }; } catch { return { entries: [] }; } };
+const extInfo = () => { const v = extData(); return { count: v.entries.length, file: v.file || '', importedAt: v.importedAt || '' }; };
+
 function lockState() { const c = lockConfig(); return { enabled: !!c, scope: c?.scope || 'areas', areas: c?.areas || ['info'], idleMinutes: c?.idleMinutes || 0, locked: !!c && !unlocked, wait: lockGate.wait() }; }
 function broadcastLock() {
   const s = lockState();
@@ -305,6 +336,7 @@ function createTray() {
     { label: '교무수첩 열기', click: () => views.setMode('full') },
     { label: '위젯으로 보기', click: () => views.setMode('widget') },
     { label: '바탕화면 캐릭터 보이기 (아이콘 모드)', click: () => views.setMode('icon') },
+    { label: '캐릭터 보이기/숨기기 (Ctrl+Alt+K)', click: () => views.togglePets() },
     { type: 'separator' },
     { label: '지금 잠그기', click: () => lockNow() },
     { label: '종료', click: () => { app.isQuitting = true; app.quit(); } }
@@ -699,6 +731,40 @@ function registerIpc() {
 
   /* 위젯·아이콘 모드 */
   ipcMain.handle('mini:summary', () => miniSummary());
+  ipcMain.handle('ext:info', () => extInfo());
+  ipcMain.handle('ext:import', async e => {
+    const owner = BrowserWindow.fromWebContents(e.sender) || undefined;
+    const opts = { title: '내선번호 파일 고르기', properties: ['openFile'], filters: [{ name: '엑셀·CSV', extensions: ['xlsx', 'csv', 'xls', 'txt'] }] };
+    const r = owner ? await dialog.showOpenDialog(owner, opts) : await dialog.showOpenDialog(opts);
+    if (r.canceled || !r.filePaths[0]) return { ...extInfo(), canceled: true };
+    const file = r.filePaths[0], stat = fs.statSync(file);
+    if (stat.size > 20 * 1024 * 1024) throw new Error('파일이 너무 커요(20MB까지).');
+    const entries = extDir.parseDirectory(fs.readFileSync(file), path.basename(file));
+    putSetting('ext_directory', JSON.stringify({ file: path.basename(file), importedAt: today(), entries }));
+    return extInfo();
+  });
+  ipcMain.handle('ext:lookup', (_, q) => { const v = extData(); return { count: v.entries.length, ...extDir.lookup(v.entries, String(q || '').slice(0, 80)) }; });
+  ipcMain.handle('ext:clear', () => { run('DELETE FROM settings WHERE key=?', ['ext_directory']); return extInfo(); });
+  // 겹친 격주 수업 정리: 고른 수업(id)은 그 날짜가 있는 주의 차례로, 같은 요일·교시의 나머지는 다른 주 차례로 바꿔요
+  ipcMain.handle('timetable:pickWeek', (_, id, date) => {
+    if (appLocked()) throw new Error('PIN 잠금을 먼저 풀어 주세요.');
+    const sid = activeSchoolId(), day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : today();
+    const rows = all("SELECT * FROM records WHERE school_id=? AND module='classes' AND section='시간표'", [sid]);
+    if (!rows.some(r => r.id === Number(id))) throw new Error('수업을 찾지 못했어요.');
+    let rotation = all("SELECT * FROM records WHERE school_id=? AND module='rotation' AND section='격주' ORDER BY id", [sid]);
+    if (!rotation.length) {   // 격주 기준이 아직 없으면 오늘이 있는 주를 1주로 정해 둬요(앱 화면과 같은 규칙)
+      const d = new Date(`${today()}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      run("INSERT INTO records(school_id,module,section,title,record_date,content,details) VALUES(?,?,?,?,?,?,?)", [sid, 'rotation', '격주', '격주 기준', localDate(d), '', '{}']);
+      rotation = all("SELECT * FROM records WHERE school_id=? AND module='rotation' AND section='격주' ORDER BY id", [sid]);
+    }
+    const plan = todayLib.pickWeekPlan(rows, Number(id), todayLib.rotationType(rotation, day, today()));
+    for (const u of plan) {
+      const r = rows.find(x => x.id === u.id); let v = {}; try { v = JSON.parse(r.details || '{}') || {}; } catch {}
+      run('UPDATE records SET details=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', [JSON.stringify({ ...v, week: u.week }), u.id]);
+    }
+    views?.refreshMini();
+    return { changed: plan.length };
+  });
 
   /* PIN 잠금 */
   ipcMain.handle('lock:state', () => lockState());
@@ -706,7 +772,7 @@ function registerIpc() {
     const c = lockConfig(); if (!c) { unlocked = true; return lockState(); }
     const wait = lockGate.wait(); if (wait) throw new Error(`여러 번 틀렸어요. ${wait}초 뒤에 다시 해 주세요.`);
     if (!pinLock.verifyPin(pin, c)) { lockGate.fail(); throw new Error('PIN이 맞지 않아요.'); }
-    lockGate.ok(); unlocked = true; broadcastLock(); return lockState();
+    lockGate.ok(); unlocked = true; broadcastLock(); setTimeout(maybeTodayBrief, 800); return lockState();
   });
   ipcMain.handle('lock:lock', () => lockNow());
   ipcMain.handle('lock:set', (_, x) => {
@@ -803,11 +869,18 @@ app.whenReady().then(() => {
   unlocked = !lockConfig();
   setInterval(checkIdleLock, 30000).unref(); powerMonitor.on('lock-screen', () => { if (lockConfig()) lockNow(); });
   setTimeout(() => neisAcademic().catch(() => {}), 6000); setInterval(() => neisAcademic().catch(() => {}), 6 * 3600e3).unref();
-  registerIpc(); createWindow(); createTray(); setTimeout(() => gcalSync().catch(() => {}), 4000); setInterval(() => gcalSync().catch(() => {}), 10 * 60 * 1000); alarmTimer=setInterval(checkAlarms,15000); powerMonitor.on('resume',checkAlarms); checkAlarms();
+  registerIpc(); createWindow(); createTray();
+  // 캐릭터 보이기/숨기기 단축키 (다른 프로그램이 이미 쓰고 있으면 조용히 넘어가요)
+  try { globalShortcut.register('CommandOrControl+Alt+K', () => views.togglePets()); } catch {}
+  // 컴퓨터를 켜서(앱 시작) · 잠금을 풀어서 · 절전에서 돌아와서 화면을 보면 오늘 일정 브리핑
+  setTimeout(maybeTodayBrief, 6000);
+  powerMonitor.on('unlock-screen', () => setTimeout(maybeTodayBrief, 2500));
+  powerMonitor.on('resume', () => setTimeout(maybeTodayBrief, 4000)); setTimeout(() => gcalSync().catch(() => {}), 4000); setInterval(() => gcalSync().catch(() => {}), 10 * 60 * 1000); alarmTimer=setInterval(checkAlarms,15000); powerMonitor.on('resume',checkAlarms); checkAlarms();
   win.webContents.once('did-finish-load',()=>setTimeout(()=>updater.check(),15000));
   setInterval(()=>updater.check(),60*60*1000).unref();
 });
 app.on('activate', () => { if (win) views.setMode('full'); else createWindow(); });
+app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch {} });
 app.on('before-quit', event => { app.isQuitting=true; if (updater?.needsFreshen()) { event.preventDefault(); updater.freshen().finally(() => app.quit()); return; } views?.stop(); clearInterval(alarmTimer); db?.close(); try{fs.rmSync(path.join(app.getPath('userData'),'opened-attachments'),{recursive:true,force:true})}catch{} });
 app.on('window-all-closed', () => { if (process.platform !== 'win32') app.quit(); });
 }

@@ -107,3 +107,35 @@ body[data-view="panel"] { padding: 6px; }
 .p-panel section { margin-bottom: 10px; }
 .p-panel h4 { margin: 0 0 4px; font-size: 12px; color: var(--sub); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* 격주가 겹친 칸: 오늘 수업 고르기 */
+.m-clash { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; margin-top: 2px; padding: 4px 6px; border-radius: 8px; background: #fff4d6; color: #6b4a00; }
+.m-clash small { width: 100%; font-size: 11.5px; }
+.m-clash button { border: 1px solid #e6c46a; background: #fff; border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 700; }
+:root[data-mode="dark"] .m-clash { background: #3a3220; color: #f1dca4; }
+:root[data-mode="dark"] .m-clash button { background: #2a2418; border-color: #6d5a2a; }
+
+/* ---- 캐릭터 창: 브리핑(확인 버튼) · 물어보기 · 할 일 ---- */
+.p-brief header { margin-bottom: 4px; }
+.p-left { color: var(--sub); font-size: 11px; }
+.p-btitle { margin: 2px 0 6px; font-size: 15px; }
+.p-lines p { margin: 3px 0; font-size: 13px; line-height: 1.45; }
+.p-bfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.p-bfoot small { color: var(--sub); font-size: 11px; }
+.p-ok { border: 0; background: var(--a); color: #fff; border-radius: 9px; padding: 8px 22px; font-weight: 700; font-size: 14px; cursor: pointer; }
+.p-ok:disabled { opacity: .6; }
+.p-ask { display: flex; gap: 6px; margin: 2px 0 8px; }
+.p-ask input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--card); border-radius: 9px; padding: 7px 10px; user-select: text; }
+.p-ask button { border: 0; background: var(--soft); border-radius: 9px; width: 34px; }
+.p-answer { margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: var(--soft); }
+.p-ext { list-style: none; margin: 0; padding: 0; }
+.p-ext li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.p-ext li span { display: flex; flex-direction: column; min-width: 0; }
+.p-ext small { color: var(--sub); font-size: 11px; }
+.p-num { border: 0; background: var(--card); color: var(--a); border-radius: 8px; padding: 4px 9px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.p-mini { margin-top: 6px; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+.p-more { display: block; color: var(--sub); font-size: 11px; margin-top: 3px; }
+.p-alldone { margin: 6px 0; font-size: 13px; }
+.p-foot { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.p-foot small { color: var(--sub); font-size: 11px; }
+.p-link { border: 0; background: transparent; color: var(--a); padding: 0 2px; font-size: 11px; cursor: pointer; text-decoration: underline; }
