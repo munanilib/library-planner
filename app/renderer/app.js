@@ -558,7 +558,10 @@ async function homeWeather(){
   slot.querySelector('.home-weather').onclick=()=>openWeatherSettings(data||{config:null});
 }
 /* 홈 위젯: 이번 주 행사 · D-Day 카운터 · 월별 행사 수 (다른 카드와 똑같이 이동·숨김·순서 변경) */
-function wireDayTt(){document.querySelectorAll('[data-tt-day]').forEach(b=>b.onclick=()=>{state.ttOffset=(state.ttOffset||0)+Number(b.dataset.ttDay);renderHome()});document.querySelector('[data-tt-today]')?.addEventListener('click',()=>{state.ttOffset=0;renderHome()})}
+function wireDayTt(){document.querySelectorAll('[data-tt-day]').forEach(b=>b.onclick=()=>{state.ttOffset=(state.ttOffset||0)+Number(b.dataset.ttDay);renderHome()});document.querySelector('[data-tt-today]')?.addEventListener('click',()=>{state.ttOffset=0;renderHome()});
+  // 겹친 격주 수업 고르기: 고른 수업은 그 주 차례, 나머지는 다른 주 차례로 바꿔요
+  document.querySelectorAll('[data-tt-pick]').forEach(b=>b.onclick=async()=>{const r=await guard(()=>api.timetablePickWeek(Number(b.dataset.ttPick),b.dataset.ttDate));if(r){toast(r.changed?`격주를 정리했어요. 이 주는 ${b.textContent}, 다음 주는 나머지 수업이 보여요.`:'이미 그렇게 되어 있어요.');renderHome()}});
+  document.querySelectorAll('[data-tt-clash-ok]').forEach(b=>b.onclick=()=>{localStorage.setItem(b.dataset.ttClashOk,'1');renderHome()})}
 async function infoCardsHtml(){
   const rows=(await guard(()=>api.listRecords('events','일반행사')))||[],dd=(await guard(()=>api.listRecords('dday','D-Day')))||[],periods=(await guard(()=>api.listPeriods()))||[],cls=(await guard(()=>api.listRecords('classes','시간표')))||[];
   const rotation=await rotationEnsure(api,guard,(await guard(()=>api.listRecords('rotation','격주')))||[],cls,state.today);
@@ -580,7 +583,13 @@ async function infoCardsHtml(){
   const ttRows=periods.map(p=>{
     const chg=ttChg.find(c=>c.v.period===p.label)||ttChg.find(c=>c.v.period==='*');
     const hits=chg?(chg.v.action==='replace'?(chg.v.classes||[]).map(c=>({title:c.title||'',details:JSON.stringify({group:c.group||''})})):[]):cls.filter(r=>{const v=ttDet(r);return v.weekday===ttWd&&v.period===p.label&&rotationShows(v.week,ttType)}),isNow=ttOff===0&&p.startTime&&p.endTime&&nowHM>=p.startTime&&nowHM<p.endTime;
-    return `<div class="tt-row ${isNow?'now':''}"><b>${esc(p.label)}</b><div class="tt-cells">${hits.map(h=>{const v=ttDet(h);return `<span class="tt-class" style="--tc:${ttHue(v.group||h.title)}">${esc(v.group||'수업')}</span><span class="tt-sub">${esc(h.title)}</span>`}).join('')||`<span class="tt-free">${chg?'수업 없음':'공강'}</span>`}${chg?`<span class="tt-chg" title="${esc(chg.v.note||'변동 시간표')}">변동</span>`:''}</div></div>`}).join('');
+    // 학급(색 칩)과 제목이 같으면 칩만 그려요(같은 글자가 두 번 나오지 않게)
+    const ttSame=(a,b)=>String(a||'').replace(/\s+/g,'')===String(b||'').replace(/\s+/g,'');
+    const ttName=(h,v)=>v.group&&!ttSame(v.group,h.title)?`${v.group} ${h.title||''}`.trim():(v.group||h.title||'수업');
+    // 한 칸에 수업이 둘 이상이면 격주 주차가 겹친 거예요: 이 날 수업을 고르면 나머지는 다른 주로 옮겨요
+    const clashKey='ttClashOk:'+hits.map(h=>h.id).sort().join(','),clash=!chg&&hits.length>1&&hits.every(h=>h.id)&&!localStorage.getItem(clashKey);
+    const clashHtml=clash?`<div class="tt-clash"><small>격주 주차가 겹쳐 있어요. ${ttOff===0?'오늘':md(ymd(ttDay))} 수업을 골라 주세요</small>${hits.map(h=>`<button type="button" data-tt-pick="${h.id}" data-tt-date="${ymd(ttDay)}">${esc(ttName(h,ttDet(h)))}</button>`).join('')}<button type="button" class="tt-clash-ok" data-tt-clash-ok="${esc(clashKey)}" title="같이 하는 수업이면 그대로 둬요">둘 다 맞아요</button></div>`:'';
+    return `<div class="tt-row ${isNow?'now':''}"><b>${esc(p.label)}</b><div class="tt-cells">${hits.map(h=>{const v=ttDet(h);return `<span class="tt-class" style="--tc:${ttHue(v.group||h.title)}">${esc(v.group||h.title||'수업')}</span>${v.group&&h.title&&!ttSame(v.group,h.title)?`<span class="tt-sub">${esc(h.title)}</span>`:''}`}).join('')||`<span class="tt-free">${chg?'수업 없음':'공강'}</span>`}${chg?`<span class="tt-chg" title="${esc(chg.v.note||'변동 시간표')}">변동</span>`:''}${clashHtml}</div></div>`}).join('');
   const ttHtml=`<article class="card info-card tt-card" data-dash="dayTimetable"><div class="card-head"><h2>${ttOff===0?'오늘':md(ymd(ttDay))} 시간표${ttHasRot?`<span class="tt-week">격주 반영</span>`:''}</h2><div class="tt-nav"><button type="button" data-tt-day="-1" aria-label="전날">‹</button><span>${ttWd}요일</span><button type="button" data-tt-day="1" aria-label="다음날">›</button>${ttOff?'<button type="button" class="tt-today" data-tt-today>오늘</button>':''}</div></div>${'월화수목금'.includes(ttWd)?(ttRows||'<p class="wb-none">교시 시간을 설정하면 시간표가 나와요.</p>'):'<p class="wb-none">주말에는 수업이 없어요.</p>'}</article>`;
   return `<article class="card info-card wk-card" data-dash="weekEvents"><div class="card-head"><h2>이번 주 행사</h2><small>${md(from)} ~ ${md(to)}</small></div>${nextHtml}${weekHtml}</article>`+
     `<article class="card info-card dd-card" data-dash="dday"><div class="card-head"><h2>D-Day 카운터</h2><small>${dd.filter(r=>r.record_date).length}개</small></div>${ddayHtml(dd,today)}</article>`+

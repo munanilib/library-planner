@@ -19,7 +19,7 @@ async function boot() {
     document.documentElement.dataset.theme = b.setupProfile?.theme || 'blue';
   } catch {}
   prefs = (await api.viewGet()).prefs;
-  if (VIEW === 'panel') Panel.init(); else Widget.init();
+  if (VIEW === 'panel') await Panel.init(); else Widget.init();
   await load();
   setInterval(load, 60000);
   window.addEventListener('focus', load);
@@ -40,6 +40,8 @@ async function act(fn) { try { await fn(); } catch (e) { (VIEW === 'panel' ? Pan
 
 /* ---- 공통 조각 ---- */
 const emptyHtml = t => `<p class="m-empty">${esc(t)}</p>`;
+const sameText = (a, b) => String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, '');
+const extraTitle = c => (c?.title && !sameText(c.group, c.title) ? String(c.title) : '');
 function classesHtml(d, { compact = false } = {}) {
   if (!d.weekday) return emptyHtml('주말이에요. 수업이 없어요.');
   if (!d.classes.length) return emptyHtml('교시 시간을 설정하면 시간표가 나와요.');
@@ -48,14 +50,17 @@ function classesHtml(d, { compact = false } = {}) {
   if (!rows.length) return emptyHtml('오늘은 수업이 없어요.');
   return `<ul class="m-tt">${rows.map(r => {
     const now = r.startTime <= hm && hm < r.endTime, past = r.endTime <= hm;
-    const what = r.classes.length ? r.classes.map(c => `<span class="m-cls">${esc(c.group || '수업')}</span>${c.title ? `<small>${esc(c.title)}</small>` : ''}`).join(' ') : `<span class="m-free">${r.changed ? '수업 없음' : '공강'}</span>`;
-    return `<li class="${now ? 'now' : ''} ${past ? 'past' : ''}"><b>${esc(r.label)}</b><time>${esc(r.startTime)}</time><span class="m-what">${what}${r.changed ? `<em class="m-chg" title="${esc(r.note || '변동 시간표')}">변동</em>` : ''}</span></li>`;
+    // 학급 칩과 제목이 같으면 칩만 그려요(같은 글자가 두 번 나오지 않게)
+    const what = r.classes.length ? r.classes.map(c => `<span class="m-cls">${esc(c.group || c.title || '수업')}</span>${c.group && extraTitle(c) ? `<small>${esc(extraTitle(c))}</small>` : ''}`).join(' ') : `<span class="m-free">${r.changed ? '수업 없음' : '공강'}</span>`;
+    const clash = r.clash && !compact ? `<span class="m-clash"><small>격주가 겹쳐요 · 오늘 수업은?</small>${r.clash.map(c => `<button type="button" data-tt-pick="${c.id}">${esc(c.label)}</button>`).join('')}</span>` : '';
+    return `<li class="${now ? 'now' : ''} ${past ? 'past' : ''}"><b>${esc(r.label)}</b><time>${esc(r.startTime)}</time><span class="m-what">${what}${r.changed ? `<em class="m-chg" title="${esc(r.note || '변동 시간표')}">변동</em>` : ''}${clash}</span></li>`;
   }).join('')}</ul>`;
 }
 function todayHtml(d) {
   const tasks = d.tasks.map(t => `<li class="${t.done ? 'done' : ''}"><label><input type="checkbox" data-task="${t.id}" ${t.done ? 'checked' : ''}><span>${esc(t.title)}</span></label>${t.time ? `<time>${esc(t.time)}</time>` : ''}${t.due < d.date && !t.done ? '<em class="m-late">밀림</em>' : ''}</li>`).join('');
   const sched = d.schedule.map(s => `<li class="m-sched"><span class="m-dot ${s.source ? 'src-' + esc(s.source) : ''}"></span><span>${esc(s.title)}</span><time>${esc(s.time || '종일')}</time></li>`).join('');
-  return `${tasks || sched ? `<ul class="m-list">${sched}${tasks}</ul>` : emptyHtml('오늘 할 일과 일정이 없어요.')}<form class="m-add" data-add="task"><input name="t" placeholder="할 일 추가" autocomplete="off" maxlength="120"><button aria-label="추가">＋</button></form>`;
+  const allDone = d.tasks.length && d.tasks.every(t => t.done) ? '<p class="p-alldone">✅ 오늘 할 일을 다 했어요!</p>' : '';
+  return `${tasks || sched ? `<ul class="m-list">${sched}${tasks}</ul>` : emptyHtml('오늘 할 일과 일정이 없어요.')}${allDone}<form class="m-add" data-add="task"><input name="t" placeholder="할 일 추가" autocomplete="off" maxlength="120"><button aria-label="추가">＋</button></form>`;
 }
 function mealHtml(d) {
   if (!d.meal.length) return emptyHtml('급식 정보가 없어요. 설정에서 학교를 고르면 자동으로 받아와요.');
@@ -70,6 +75,7 @@ function alarmsHtml(d) {
 const ITEM_HTML = { classes: classesHtml, today: todayHtml, meal: mealHtml, memo: memoHtml, alarms: alarmsHtml };
 function wireItems(root) {
   root.querySelectorAll('[data-task]').forEach(x => x.onchange = () => act(() => api.toggleTask(Number(x.dataset.task))));
+  root.querySelectorAll('[data-tt-pick]').forEach(b => b.onclick = () => act(() => api.timetablePickWeek(Number(b.dataset.ttPick), data.date)));
   root.querySelectorAll('form[data-add]').forEach(f => f.onsubmit = e => {
     e.preventDefault();
     const v = f.t.value.trim(); if (!v) return;
@@ -135,36 +141,106 @@ const Widget = {
   }
 };
 
-/* ---- 오늘 요약 창: 바탕화면 캐릭터 옆에 떠요 (캐릭터 메뉴·말풍선에서 열기) ---- */
+/* ---- 캐릭터 창: 바탕화면 캐릭터 옆에 뜨는 작은 창 하나 ----
+   · 브리핑: 내용 + [확인] — 확인을 눌러야 닫히고, 누르면 본 것으로 기록돼요
+   · 물어보기: 입력칸에 "교무실 번호", "김민지 선생님" 처럼 치면 내선번호부에서 찾아요(인터넷 없이)
+   · 오늘 요약: 수업 · 남은 할 일(눌러서 완료, 한 줄 입력으로 추가) · 일정 · 급식 */
 const Panel = {
-  init() {
+  st: { mode: 'home', brief: null, left: 0, name: '교무수첩', seen: [] }, ext: null, answer: null, q: '',
+  async init() {
     document.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.openApp !== undefined) { api.panelClose(); api.viewMode('full'); }
       if (b.dataset.toWidget !== undefined) { api.panelClose(); api.viewMode('widget'); }
       if (b.dataset.close !== undefined) api.panelClose();
+      if (b.dataset.briefOk !== undefined) this.confirm(b);
+      if (b.dataset.extImport !== undefined) this.importExt();
+      if (b.dataset.extClear !== undefined) this.clearExt();
+      if (b.dataset.copy) { navigator.clipboard?.writeText(b.dataset.copy).then(() => this.flash(`${b.dataset.copy} 복사했어요.`), () => {}); }
     });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') api.panelClose(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && this.st.mode !== 'brief') api.panelClose();
+      if (e.key === 'Enter' && this.st.mode === 'brief' && !(e.target.tagName === 'INPUT')) { const b = $('[data-brief-ok]'); if (b) this.confirm(b); }
+    });
+    api.onPanelState(st => { const was = this.st.mode; this.st = st; if (st.mode === 'home' && was === 'brief') { this.answer = null; } this.render(true); });
+    try { this.st = await api.panelState(); } catch {}
+    try { this.ext = await api.extInfo(); } catch {}
   },
-  flash(text) { const n = $('#pNote'); if (n) { n.textContent = text; n.hidden = false; } },
-  render() {
+  flash(text) { const n = $('#pNote'); if (n) { n.textContent = text; n.hidden = false; clearTimeout(n._x); n._x = setTimeout(() => { n.hidden = true; }, 5000); } },
+  async confirm(btn) {
+    btn.disabled = true;
+    try { this.st = await api.briefDone(this.st.brief?.key); } catch {}
+    this.render(true);
+  },
+  async importExt() {
+    await api.panelHold(true);
+    try { const r = await api.extImport(); if (!r.canceled) { this.ext = r; this.flash(`${r.file}에서 번호 ${r.count}개를 불러왔어요.`); if (this.q) await this.ask(this.q); } }
+    catch (e) { this.flash(e.message || '불러오지 못했어요.'); }
+    finally { await api.panelHold(false); this.render(true); }
+  },
+  async clearExt() { this.ext = await api.extClear(); this.answer = null; this.flash('내선번호부를 지웠어요.'); this.render(true); },
+  async ask(q) {
+    this.q = q;
+    if (!q.trim()) { this.answer = null; return this.render(true); }
+    try { this.answer = await api.extLookup(q); } catch (e) { this.answer = { error: e.message }; }
+    this.render(true);
+  },
+  briefHtml() {
+    const b = this.st.brief; if (!b) return emptyHtml('브리핑이 없어요.');
+    const icon = b.kind === 'alarm' ? '🔔' : b.kind === 'break' ? '☕' : '📣';
+    return `<div class="p-panel p-brief"><header><strong>${icon} ${esc(this.st.name)}의 브리핑</strong>${this.st.left ? `<small class="p-left">${this.st.left}개 더 있어요</small>` : ''}</header>
+      <h3 class="p-btitle">${esc(b.title)}</h3><div class="p-lines">${b.lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>
+      <footer class="p-bfoot"><small>확인을 누르면 본 것으로 기록돼요</small><button type="button" class="p-ok" data-brief-ok autofocus>확인</button></footer></div>`;
+  },
+  answerHtml() {
+    const a = this.answer; if (!a) return '';
+    if (a.error) return `<div class="p-answer">${emptyHtml(a.error)}</div>`;
+    if (!a.count) return `<div class="p-answer"><p class="m-empty">아직 내선번호 파일을 안 불러왔어요. 이름·부서·내선번호 칸이 있는 엑셀이나 CSV를 넣어 주세요.</p><button type="button" class="p-mini" data-ext-import>📒 파일 불러오기</button></div>`;
+    if (!a.terms.length) return `<div class="p-answer"><p class="m-empty">누구 번호를 찾을까요? 이름이나 부서를 쳐 주세요.</p></div>`;
+    if (!a.matches.length) return `<div class="p-answer"><p class="m-empty">"${esc(a.terms.map(x => x[0]).join(' '))}"에 맞는 번호를 못 찾았어요. 이름이나 부서 한 단어로 다시 쳐 보세요.</p></div>`;
+    return `<div class="p-answer"><ul class="p-ext">${a.matches.map(m => `<li><span><b>${esc(m.name || m.dept)}</b>${m.name && m.dept ? `<small>${esc(m.dept)}</small>` : ''}</span><button type="button" class="p-num" data-copy="${esc(m.ext)}" title="눌러서 복사">☎ ${esc(m.ext)}</button></li>`).join('')}</ul>${a.total > a.matches.length ? `<small class="p-more">${a.total - a.matches.length}개 더 있어요. 조금 더 자세히 쳐 보세요.</small>` : ''}</div>`;
+  },
+  tasksHtml(d) {
+    const open = d.tasks.filter(t => !t.done), shown = open.slice(0, 5);
+    const list = open.length ? `<ul class="m-list p-tasks">${shown.map(t => `<li><label><input type="checkbox" data-task="${t.id}"><span>${esc(t.title)}</span></label>${t.time ? `<time>${esc(t.time)}</time>` : ''}${t.due < d.date ? '<em class="m-late">밀림</em>' : ''}</li>`).join('')}</ul>${open.length > shown.length ? `<small class="p-more">${open.length - shown.length}개 더 있어요</small>` : ''}` : '<p class="p-alldone">✅ 오늘 할 일을 다 했어요!</p>';
+    return `${list}<form class="m-add" data-add="task"><input name="t" placeholder="할 일 추가 (Enter)" autocomplete="off" maxlength="120"><button aria-label="추가">＋</button></form>`;
+  },
+  render(force) {
+    if (this.st.mode === 'brief') {
+      $('#root').innerHTML = this.briefHtml();
+      const el = $('.p-panel');
+      requestAnimationFrame(() => api.panelSize({ w: 340, h: Math.ceil(el.scrollHeight) + 12 }));
+      $('[data-brief-ok]')?.focus({ preventScroll: true });
+      return;
+    }
     const d = data;
-    // 글을 쓰는 중이면 다시 그리지 않아요(쓰던 글이 지워지지 않게).
-    const a = document.activeElement; if (a && a.tagName === 'INPUT' && a.value) return;
+    // 글을 쓰는 중이면 다시 그리지 않아요(쓰던 글이 지워지지 않게). 질문 답을 보여 줄 때(force)는 다시 그려요.
+    const a = document.activeElement; if (!force && a && a.tagName === 'INPUT' && a.value) return;
     let body;
     if (!d) body = emptyHtml('불러오는 중…');
     else if (d.error) body = emptyHtml(d.error);
     else if (d.locked) body = lockedHtml();
     else {
       const lunch = d.meal.find(m => /중식/.test(m.type)) || d.meal[0];
-      body = `${d.weekday ? `<section><h4>오늘 수업</h4>${classesHtml(d, { compact: true })}</section>` : ''}<section><h4>할 일·일정</h4>${todayHtml(d)}</section>${lunch ? `<section><h4>급식</h4>${mealHtml(d)}</section>` : ''}`;
+      body = `${d.weekday ? `<section><h4>오늘 수업</h4>${classesHtml(d, { compact: true })}</section>` : ''}<section><h4>오늘 할 일</h4>${this.tasksHtml(d)}</section>${d.schedule.length ? `<section><h4>일정</h4><ul class="m-list">${d.schedule.map(s => `<li class="m-sched"><span class="m-dot ${s.source ? 'src-' + esc(s.source) : ''}"></span><span>${esc(s.title)}</span><time>${esc(s.time || '종일')}</time></li>`).join('')}</ul></section>` : ''}${lunch ? `<section><h4>급식</h4>${mealHtml(d)}</section>` : ''}`;
     }
     const title = d?.date ? `${Number(d.date.slice(5, 7))}월 ${Number(d.date.slice(8, 10))}일 오늘` : '오늘';
-    $('#root').innerHTML = `<div class="p-panel"><header><strong>${title}</strong><span><button type="button" data-to-widget title="위젯으로 보기" aria-label="위젯으로 보기">▦</button><button type="button" data-open-app title="교무수첩 열기" aria-label="교무수첩 열기">⤢</button><button type="button" data-close title="닫기 (Esc)" aria-label="닫기">×</button></span></header><p id="pNote" class="m-empty" hidden></p>${body}</div>`;
+    const seen = (this.st.seen || []).slice(-4);
+    const ext = this.ext || { count: 0 };
+    const focused = a && a.name === 'q';
+    $('#root').innerHTML = `<div class="p-panel"><header><strong>${esc(this.st.name)} · ${title}</strong><span><button type="button" data-to-widget title="위젯으로 보기" aria-label="위젯으로 보기">▦</button><button type="button" data-open-app title="교무수첩 열기" aria-label="교무수첩 열기">⤢</button><button type="button" data-close title="닫기 (Esc)" aria-label="닫기">×</button></span></header>
+      <form class="p-ask" data-ask><input name="q" value="${esc(this.q)}" placeholder="물어보기: 교무실 번호, 김민지 선생님…" autocomplete="off" maxlength="80"><button aria-label="찾기">🔍</button></form>
+      ${this.answerHtml()}<p id="pNote" class="m-empty" hidden></p>${body}
+      <footer class="p-foot">${seen.length ? `<small title="오늘 확인한 브리핑">✔ 브리핑 확인: ${seen.map(x => `${esc(x.title)} ${esc(x.at)}`).join(' · ')}</small>` : ''}<small>📒 내선번호 ${ext.count ? `${ext.count}개${ext.file ? ` (${esc(ext.file)})` : ''}` : '없음'} <button type="button" class="p-link" data-ext-import>${ext.count ? '다시 불러오기' : '파일 불러오기'}</button>${ext.count ? ' <button type="button" class="p-link" data-ext-clear>지우기</button>' : ''}</small></footer></div>`;
     wireItems($('#root'));
+    const f = $('form[data-ask]');
+    f.onsubmit = e => { e.preventDefault(); this.ask(f.q.value); };
+    let t; f.q.oninput = () => { clearTimeout(t); t = setTimeout(() => { if (f.q.value.trim().length >= 2) this.ask(f.q.value); }, 350); };
     const el = $('.p-panel');
-    requestAnimationFrame(() => api.panelSize({ w: 320, h: Math.ceil(el.scrollHeight) + 12 }));
-    $('#root input')?.focus({ preventScroll: true });
+    requestAnimationFrame(() => api.panelSize({ w: 340, h: Math.ceil(el.scrollHeight) + 12 }));
+    // 쓰던 칸에 그대로 이어서 쓸 수 있게 포커스를 돌려줘요(처음 열 때는 물어보기 칸)
+    const back = a && a.name === 't' && a.closest('form[data-add]') ? $('#root form[data-add="task"] input') : $('#root input[name="q"]');
+    if (back) { back.focus({ preventScroll: true }); if (focused || this.q) back.setSelectionRange(back.value.length, back.value.length); }
   }
 };
 

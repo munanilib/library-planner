@@ -61,7 +61,8 @@ function pointerAt(x, y) {
   const over = overSprite(x, y);
   setHit(over || overBubble(x, y));
   if (over && !S.hoverTimer && !S.peeked) S.hoverTimer = setTimeout(peek, 900);
-  if (!over) { clearTimeout(S.hoverTimer); S.hoverTimer = 0; if (S.peeked) { S.peeked = false; setTimeout(() => hideBubble('peek'), 500); } }
+  // 캐릭터에서 말풍선으로 마우스를 옮기는 동안은 닫지 않아요(말풍선의 할 일을 누를 수 있게)
+  if (!over) { clearTimeout(S.hoverTimer); S.hoverTimer = 0; if ($('#bubble').dataset.kind === 'peek' && !overBubble(x, y)) { S.peeked = false; clearTimeout(S.peekOff); S.peekOff = setTimeout(() => { if (!(lastXY && (overBubble(...lastXY) || overSprite(...lastXY)))) hideBubble('peek'); }, 500); } }
 }
 api.onPetCursor(pt => pt ? pointerAt(pt.x, pt.y) : (S.dragging || S.down ? 0 : (setHit(false), pointerAt(-1, -1))));
 document.addEventListener('mousemove', e => pointerAt(e.clientX, e.clientY));
@@ -82,7 +83,7 @@ document.addEventListener('pointerup', () => {
   const moved = S.down.moved; S.down = null;
   if (moved) { S.dragging = false; document.body.classList.remove('grab'); api.pet3DragEnd(); if (S.offer.length || S.ready.length) showFeed(); return; }   // 옮긴 뒤 먹인 파일 방울 다시 띄우기
   if (S.clickTimer) { clearTimeout(S.clickTimer); S.clickTimer = 0; api.petOpenApp(); return; }   // 두 번 클릭: 교무수첩 열기
-  S.clickTimer = setTimeout(() => { S.clickTimer = 0; api.pet3Click(); react(); }, 260);
+  S.clickTimer = setTimeout(() => { S.clickTimer = 0; api.pet3Click(); openPanel(); }, 260);   // 한 번: 캐릭터 창(오늘 요약·물어보기·할 일)
 });
 document.addEventListener('contextmenu', e => { e.preventDefault(); if (S.hit) api.petMenu(); });
 // 파일을 끌어다 캐릭터에 놓으면(먹이면) PDF로 바꿔요. 끄는 동안에도 메인이 커서 위치를 보내 줘서 캐릭터 위에서만 받아요
@@ -118,6 +119,7 @@ api.onPetDone(r => { S.ready.push(r); showFeed(); });
 document.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('feed'); if (hasFiles(e) && overSprite(e.clientX, e.clientY)) api.petFeed(e.dataTransfer.files); });
 $('#bubble').addEventListener('click', e => {
   const btn = e.target.closest('button');
+  if (btn && btn.dataset.task) { e.stopPropagation(); toggleTask(btn); return; }   // 말풍선의 할 일: 누르면 완료
   if (btn) { e.stopPropagation(); feedClick(btn); return; }
   if ($('#bubble').dataset.kind === 'feed') return;            // 고르는 말풍선은 버튼으로만
   hideBubble(); api.petOpenPanel();
@@ -142,7 +144,7 @@ function sound(name) {
   } catch {}
 }
 api.onPet3Event(ev => {
-  if (ev.type === 'say' && (ev.kind === 'alarm' || ev.kind === 'work' || !['pin', 'feed'].includes($('#bubble').dataset.kind))) bubble(`<p>${esc(ev.text)}</p>`, { ms: ev.ms, kind: ev.kind === 'alarm' ? 'alarm' : '' });
+  if (ev.type === 'say' && ev.text && (ev.kind === 'alarm' || ev.kind === 'work' || !['pin', 'feed'].includes($('#bubble').dataset.kind))) bubble(`<p>${esc(ev.text)}</p>`, { ms: ev.ms, kind: ev.kind === 'alarm' ? 'alarm' : '' });
   if (ev.type === 'sound') sound(ev.name);
 });
 
@@ -153,8 +155,10 @@ function statusLine(d) {
   const parts = [];
   if (d.weekday && d.now) parts.push(`지금 <b>${esc(d.now.label)}</b> ${d.now.classes.length ? d.now.classes.map(c => esc(c.group || '수업')).join(', ') : '(공강)'}`);
   if (d.weekday && d.next) parts.push(`다음 <b>${esc(d.next.label)}</b> ${esc(d.next.startTime)} · ${d.next.classes.map(c => esc(c.group || '수업')).join(', ')}`);
-  const open = d.tasks.filter(t => !t.done).length;
-  parts.push(open ? `✅ 할 일 <b>${open}</b>개 남았어요` : '✅ 오늘 할 일을 다 했어요!');
+  // 남은 할 일을 바로 보여 줘요. 누르면 완료돼요. 다 하면 "다 했어요!"
+  const open = d.tasks.filter(t => !t.done);
+  if (open.length) parts.push(`<span class="pet-tasks">${open.slice(0, 3).map(t => `<button type="button" class="pet-task" data-task="${t.id}" title="누르면 완료">☐ ${esc(t.title)}</button>`).join('')}${open.length > 3 ? `<small>+${open.length - 3}개 더</small>` : ''}</span>`);
+  else parts.push('✅ 오늘 할 일을 다 했어요!');
   if (d.dday) parts.push(`🎯 ${esc(d.dday.title)} <b>${esc(d.dday.label)}</b>`);
   for (const m of d.meal) parts.push(`🍱 ${d.meal.length > 1 ? `<b>${esc(m.type)}</b> ` : ''}${m.dishes.map(esc).join(', ')}`);
   // 점심이 지나면(또는 오늘 급식이 없으면) 다음 급식 날 메뉴도 보여줘요
@@ -166,10 +170,15 @@ async function peek() {
   S.hoverTimer = 0; if (S.dragging || !S.hit || $('#bubble').dataset.kind === 'feed') return;   // 먹인 파일 메뉴는 덮지 않아요
   const d = await summary(); if (!S.hit) return;
   S.peeked = true;
-  bubble(`<p><b>${esc(S.ch.name)}</b></p>${statusLine(d)}<small>누르면 반응 · 두 번 누르면 교무수첩 · 오른쪽 클릭 메뉴</small>`, { ms: 0, kind: 'peek' });
+  bubble(`<p><b>${esc(S.ch.name)}</b></p>${statusLine(d)}<small>할 일은 눌러서 완료 · 캐릭터를 누르면 캐릭터 창 · 두 번 누르면 교무수첩</small>`, { ms: 0, kind: 'peek' });
 }
-// 클릭하면 안내 말풍선을 고정해요: 마우스를 치워도 그대로, 다른 곳을 클릭(창 포커스가 빠짐)하면 닫혀요
-async function react() { clearTimeout(S.hoverTimer); S.hoverTimer = 0; S.peeked = false; if ($('#bubble').dataset.kind === 'feed') return; const d = await summary(); bubble(`<p><b>${esc(S.ch.name)}</b></p>${statusLine(d)}<small>다른 곳을 누르면 닫혀요 · 두 번 누르면 교무수첩</small>`, { ms: 0, kind: 'pin' }); }
+// 한 번 누르면 캐릭터 옆 작은 창(오늘 요약·물어보기·할 일·브리핑 확인)을 열어요. 먹인 파일 메뉴가 떠 있으면 그대로 둬요
+function openPanel() { clearTimeout(S.hoverTimer); S.hoverTimer = 0; S.peeked = false; hideBubble('peek'); hideBubble('pin'); api.petOpenPanel(); }
+async function toggleTask(btn) {
+  btn.disabled = true; btn.classList.add('pop'); sound('click');
+  try { await api.toggleTask(Number(btn.dataset.task)); } catch {}
+  const d = await summary(true); if ($('#bubble').dataset.kind === 'peek') bubble(`<p><b>${esc(S.ch.name)}</b></p>${statusLine(d)}<small>할 일은 눌러서 완료 · 캐릭터를 누르면 캐릭터 창 · 두 번 누르면 교무수첩</small>`, { ms: 0, kind: 'peek' });
+}
 window.addEventListener('blur', () => hideBubble('pin'));
 async function checkSchedule() {
   if (!S.init?.leader) return;
@@ -177,26 +186,24 @@ async function checkSchedule() {
   const on = S.init.bubbles || {}, hm = nowHM(), key = 'petBubbles:' + d.date, focus = S.init.mode === 'focus';
   let seen; try { seen = JSON.parse(localStorage.getItem(key) || '[]'); } catch { seen = []; }
   const once = id => { if (seen.includes(id)) return false; seen.push(id); localStorage.setItem(key, JSON.stringify(seen)); return true; };
-  const tell = (text, run) => run ? api.pet3Alert({ kind: 'notice', text }) : bubble(`<p>${esc(text)}</p>`, { ms: 12000 });
+  // 모든 안내는 캐릭터가 달려와서 [확인] 버튼이 있는 캐릭터 창으로 전해요. 확인을 누르면 본 것으로 기록돼요
+  const tell = (key, title, text) => api.petBrief({ key, title, lines: [text], kind: 'notice' });
   const within = (from, to) => hm >= from && hm < to;
   const classes = d.classes.filter(r => r.classes.length && r.startTime);
   // 수업 시작 전 준비: 캐릭터가 달려와서 알려요(업무 집중 모드에서도 꼭 필요한 알림이라 알려요)
-  if (on.class) for (const r of classes) if (within(addMin(r.startTime, -5), r.startTime) && once('class:' + r.label)) return tell(`곧 ${r.label} ${r.classes.map(c => c.group || '수업').join(', ')} 수업이에요 (${r.startTime}). 준비물 챙기세요!`, true);
+  if (on.class) for (const r of classes) if (within(addMin(r.startTime, -5), r.startTime) && once('class:' + r.label)) return tell('class:' + r.label, `${r.label} 수업 준비`, `곧 ${r.label} ${r.classes.map(c => c.group || '수업').join(', ')} 수업이에요 (${r.startTime}). 준비물 챙기세요!`);
   // 시간이 정해진 오늘 일정(도서관 예약·구글 캘린더·앱 일정) 10분 전: 캐릭터가 달려와서 알려요
-  if (on.class) for (const e of d.schedule) if (e.time && within(addMin(e.time, -10), e.time) && once('sched:' + e.id)) return tell(`${e.time}에 ${e.title.replace(/^📚\s*/u, '')} 있어요. 곧 시작해요!`, true);
+  if (on.class) for (const e of d.schedule) if (e.time && within(addMin(e.time, -10), e.time) && once('sched:' + e.id)) return tell('sched:' + e.id, '곧 시작하는 일정', `${e.time}에 ${e.title.replace(/^📚\s*/u, '')} 있어요. 곧 시작해요!`);
   if (focus) return;                                                                 // 집중 모드는 필요한 알림만
-  if (on.morning && d.weekday) {
-    const first = classes[0], at = first ? addMin(first.startTime, -30) : '08:20';
-    if (within(at, addMin(at, 60)) && once('morning')) return tell(`좋은 아침이에요! 오늘 수업 ${classes.length}개, 할 일 ${d.tasks.filter(t => !t.done).length}개${d.schedule.length ? `, 일정 ${d.schedule.length}건` : ''}${d.dday ? ` · ${d.dday.title} ${d.dday.label}` : ''}`);
-  }
+  // 아침 안내는 화면을 켜거나 앱을 켤 때 '오늘 일정' 브리핑으로 한 번에 보여 줘요(메인에서)
   const lunch = d.meal.find(m => /중식/.test(m.type)) || (d.meal.length === 1 ? d.meal[0] : null);
-  if (on.meal && lunch && within(S.init.mealAt || '11:20', addMin(S.init.mealAt || '11:20', 70)) && once('meal')) return tell(`오늘 점심: ${lunch.dishes.join(', ')}`);
+  if (on.meal && lunch && within(S.init.mealAt || '11:20', addMin(S.init.mealAt || '11:20', 70)) && once('meal')) return tell('meal', '오늘 점심', `오늘 점심: ${lunch.dishes.join(', ')}`);
   const due = d.tasks.filter(t => !t.done);
-  if (on.due && due.length && within('15:30', '17:00') && once('due')) return tell(`오늘 할 일 ${due.length}개가 남았어요: ${due[0].title}${due.length > 1 ? ' 외' : ''}`);
+  if (on.due && due.length && within('15:30', '17:00') && once('due')) return tell('due', '남은 할 일', `오늘 할 일 ${due.length}개가 남았어요: ${due[0].title}${due.length > 1 ? ' 외' : ''}`);
   // 퇴근 인사: 마지막 교시가 끝나고 1시간 뒤(없으면 16:40)
   const lastEnd = d.weekday && d.classes.length ? d.classes[d.classes.length - 1].endTime : '';
   const leave = lastEnd ? addMin(lastEnd, 60) : '16:40';
-  if (d.weekday && within(leave, addMin(leave, 90)) && once('bye')) return tell('오늘도 수고 많으셨어요! 조심히 들어가세요 👋', true);
+  if (d.weekday && within(leave, addMin(leave, 90)) && once('bye')) return tell('bye', '퇴근 인사', '오늘도 수고 많으셨어요! 조심히 들어가세요 👋');
 }
 
 (async () => {

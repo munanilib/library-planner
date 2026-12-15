@@ -293,3 +293,11 @@ body.setup-mode .titlebar-search, body.setup-mode .titlebar-pin { visibility: hi
 .aw-pet.on { border-color: var(--accent, #465ec6); background: var(--accent-soft, #eef1fb); }
 .aw-pet:hover { border-color: var(--accent, #465ec6); }
 .set-sec[data-sub] > h3 { display: none; }
+
+/* 홈 '오늘 시간표': 격주 주차가 겹친 칸에서 그 날 수업 고르기 */
+.tt-clash { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; margin-top: 4px; padding: 5px 8px; border-radius: 10px; background: #fff4d6; color: #6b4a00; }
+.tt-clash small { width: 100%; font-size: 12px; }
+.tt-clash button { border: 1px solid #e6c46a; background: #fff; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.tt-clash .tt-clash-ok { font-weight: 400; color: #7a6a40; border-style: dashed; }
+:root[data-mode="dark"] .tt-clash { background: #3a3220; color: #f1dca4; }
+:root[data-mode="dark"] .tt-clash button { background: #2a2418; border-color: #6d5a2a; color: inherit; }
