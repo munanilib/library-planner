@@ -120,6 +120,24 @@ function gcalNotify(list) {
   try { if (Notification.isSupported()) { const n = new Notification({ title, body }); n.on('click', () => { win?.show(); win?.focus(); }); n.show(); } } catch {}
   views?.notifyAlarm({ title: `새 일정 ${line(list[0])}${list.length > 1 ? ` 외 ${list.length - 1}개` : ''}` });
 }
+// 배포용 양식(누르면 내 드라이브에 사본 만들기)을 외부 웹앱에 한 번씩만 넣어 줘요. 지우면 다시 넣지 않아요
+const SHARED_LINKS = [
+  { key: 'reserve', name: '도서관 예약 시스템 양식 (사본 만들기)', icon: '📅', url: 'https://docs.google.com/spreadsheets/d/1NwlROf7K7mHOEa3GotpfRVLGtQJOGdUCx6sESKufLcw/copy' },
+  { key: 'wish', name: '희망도서·도서구입 양식 (사본 만들기)', icon: '📚', url: 'https://docs.google.com/spreadsheets/d/1QbBgWvb24ToQakC4AbBqlIPuvR1BPN6M0ogNdwS0AjI/copy' },
+];
+function seedSharedLinks() {
+  try {
+    const sid = activeSchoolId(); if (!sid || setting('setup_complete') !== 'true') return;
+    const done = new Set(String(setting('shared_links_done') || '').split(',').filter(Boolean));
+    for (const l of SHARED_LINKS) {
+      if (done.has(l.key)) continue;
+      const id = l.url.split('/d/')[1].split('/')[0];
+      if (!all('SELECT id FROM web_links WHERE school_id=? AND url LIKE ?', [sid, '%' + id + '%']).length) run('INSERT INTO web_links(school_id,name,url,icon,show_home,sort_order) VALUES(?,?,?,?,0,900)', [sid, l.name, l.url, l.icon]);
+      done.add(l.key);
+    }
+    putSetting('shared_links_done', [...done].join(','));
+  } catch {}
+}
 async function openExternalUrl(raw, browser) { const u=new URL(raw); if(!['http:','https:'].includes(u.protocol)) throw new Error('허용되지 않은 주소입니다.'); const url=u.toString(); if(browser==='chrome'||browser==='edge'){ if(await openInBrowser(browser,url)) return; } return shell.openExternal(url); }
 
 /* ---- 대출증 분실 신고 알림: 내 Apps Script가 돌려주는 '건수'만 확인해요. 학생 이름·바코드는 받지도 저장하지도 않아요 ---- */
@@ -877,6 +895,7 @@ function registerIpc() {
   ipcMain.handle('lost:save', async (_, x) => { const url = lostCheckUrl(x?.url), sheet = String(x?.sheet || '').trim() ? normalizeLink(x.sheet).toString() : ''; const r = await lostFetch(url); lostPut({ url, sheet, ...r }); lostError = ''; lostCheckedAt = new Date().toISOString(); return lostState(); });
   ipcMain.handle('lost:sync', () => lostSync());
   ipcMain.handle('lost:clear', () => { run('DELETE FROM settings WHERE key=?', ['lost_alert']); lostError = ''; lostCheckedAt = ''; return lostState(); });
+  ipcMain.handle('lost:clip', () => { const t = String(clipboard.readText() || '').trim().slice(0, 500); const url = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec(\?[\w=&%-]*)?$/.exec(t)?.[0] || ''; const sheet = /^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/[\w-]{20,}[^\s]*$/.exec(t)?.[0] || ''; return { url, sheet }; });
   ipcMain.handle('lost:open', () => { const s = lostGet()?.sheet; if (!s) throw new Error('분실 목록 시트 주소를 아직 넣지 않았어요.'); return openExternalUrl(s, 'chrome'); });
   ipcMain.handle('gcal:state', () => gcalState());
   ipcMain.handle('gcal:save', async (_, raw) => { const url = ical.normalizeIcsUrl(raw); const data = await gcalFetch(url); putSetting('gcal_url', encrypt(url).toString('base64')); putSetting('gcal_cache', JSON.stringify(data)); gcalError = ''; return gcalState(); });
@@ -1074,7 +1093,7 @@ app.whenReady().then(() => {
   // 컴퓨터를 켜서(앱 시작) · 잠금을 풀어서 · 절전에서 돌아와서 화면을 보면 오늘 일정 브리핑
   setTimeout(maybeBriefs, 6000); setInterval(checkClassSoon, 20000); setTimeout(checkClassSoon, 8000);
   powerMonitor.on('unlock-screen', () => setTimeout(maybeBriefs, 2500));
-  powerMonitor.on('resume', () => setTimeout(maybeBriefs, 4000)); setTimeout(() => gcalSync().catch(() => {}), 4000); setTimeout(() => lostSync().catch(() => {}), 10000); setInterval(() => lostSync().catch(() => {}), 3 * 60 * 1000).unref(); setInterval(() => gcalSync().catch(() => {}), 10 * 60 * 1000); alarmTimer=setInterval(checkAlarms,15000); powerMonitor.on('resume',checkAlarms); checkAlarms();
+  powerMonitor.on('resume', () => setTimeout(maybeBriefs, 4000)); setTimeout(() => gcalSync().catch(() => {}), 4000); setTimeout(seedSharedLinks, 3000); setTimeout(() => lostSync().catch(() => {}), 10000); setInterval(() => lostSync().catch(() => {}), 3 * 60 * 1000).unref(); setInterval(() => gcalSync().catch(() => {}), 10 * 60 * 1000); alarmTimer=setInterval(checkAlarms,15000); powerMonitor.on('resume',checkAlarms); checkAlarms();
   win.webContents.once('did-finish-load',()=>setTimeout(()=>updater.check(),15000));
   setInterval(()=>updater.check(),60*60*1000).unref();
 });
