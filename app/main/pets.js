@@ -21,7 +21,7 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   let visible = false, presenting = false, tick = null, lastTick = 0, world = null, rawWins = [], randomized = false, saveTimer = null;
   let panel = null, panelFor = null, drag = null;
   // 캐릭터 창 하나로 브리핑(확인 버튼)과 질문(입력칸)을 같이 해요. panelMode: 'home' | 'brief'
-  let panelMode = 'home', briefs = [], panelHold = false;   // panelHold: 파일 고르는 창이 떠 있는 동안 캐릭터 창을 닫지 않아요
+  let panelMode = 'home', briefs = [], panelHold = false, panelShownAt = 0, panelLastSize = null, panelWant = false;   // panelWant: 클릭(또는 메뉴)·브리핑으로 띄우라고 했을 때만 true. 숨은 창이 1분마다 다시 그리며 크기를 알려 와도 저절로 뜨지 않게 해요   // panelHold: 파일 고르는 창이 떠 있는 동안 캐릭터 창을 닫지 않아요
   const inside = new Set();
   // 퇴근 이벤트: 타이머 발판(화면 좌표), 이벤트 때만 잠깐 부른 캐릭터
   let timerRect = null, awExtra = [], awState = null;
@@ -133,12 +133,12 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   function hide() {
     visible = false; stopTick(); stopWorld(); savePositions();
     for (const p of wins.values()) if (alive(p.win)) p.win.hide();
-    if (alive(panel) && panelMode !== 'brief') panel.hide();   // 확인 안 한 브리핑 창은 남겨 둬요
+    if (alive(panel) && panelMode !== 'brief') hidePanel();   // 확인 안 한 브리핑 창은 남겨 둬요
   }
   // 전체 화면·발표 중에는 숨기고 멈춰요(CPU 아끼기)
   function setPresenting(on) {
     presenting = on;
-    if (on) { stopTick(); for (const p of wins.values()) if (alive(p.win)) p.win.hide(); if (alive(panel)) panel.hide(); }
+    if (on) { stopTick(); for (const p of wins.values()) if (alive(p.win)) p.win.hide(); if (alive(panel)) { if (panelMode !== 'brief') panelWant = false; panel.hide(); } }
     else {
       if (visible) { for (const p of wins.values()) if (alive(p.win)) p.win.showInactive(); startTick(); }
       if (briefs.length) showBrief();                             // 발표 중에 쌓인 브리핑은 끝난 뒤에 보여 줘요
@@ -177,12 +177,17 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   /* ---- 캐릭터 창: 오늘 요약 + 물어보기(입력칸) + 브리핑(확인 버튼) ---- */
   function makePanel() {
     if (alive(panel)) return panel;
-    panel = new BrowserWindow({ width: 340, height: 420, frame: false, transparent: true, resizable: false, skipTaskbar: true, show: false, minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, title: '캐릭터 창', backgroundColor: '#00000000', webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    panel = new BrowserWindow({ width: 340, height: 420, frame: false, transparent: true, resizable: false, skipTaskbar: true, show: false, minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false, title: '캐릭터 창', backgroundColor: '#00000000', webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
     panel.setAlwaysOnTop(true, 'floating');
     panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     panel.webContents.on('will-navigate', e => e.preventDefault());
     // 다른 곳을 누르면 닫혀요. 단, 브리핑은 확인을 눌러야만 닫혀요.
-    panel.on('blur', () => { if (alive(panel) && panelMode !== 'brief' && !panelHold) panel.hide(); });
+    // 막 띄운 직후에는 캐릭터 창(클릭한 창)이나 메뉴가 포커스를 되가져가면서 blur가 와요. 그때는 닫지 않고 포커스를 다시 가져와요.
+    panel.on('blur', () => {
+      if (!alive(panel) || panelMode === 'brief' || panelHold) return;
+      if (Date.now() - panelShownAt < 1200) { setTimeout(() => { if (alive(panel) && panel.isVisible()) panel.focus(); }, 60); return; }
+      hidePanel();
+    });
     panel.on('closed', () => { panel = null; });
     panel.loadFile(path.join(rendererDir, 'mini.html'), { query: { view: 'panel' } });
     return panel;
@@ -190,11 +195,16 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   const leaderId = () => petList()[0]?.id || null;
   const panelState = () => ({ mode: panelMode, brief: panelMode === 'brief' ? briefs[0] || null : null, left: Math.max(0, briefs.length - 1), name: (engine.pet(panelFor) || engine.pet(leaderId()))?.c.name || '교무수첩', seen: briefLog ? briefLog.today() : [] });
   function sendPanel() { if (alive(panel)) panel.webContents.send('panel:state', panelState()); }
+  function hidePanel() { panelWant = false; if (alive(panel)) panel.hide(); }
   function openPanel(id) {
     if (panelMode === 'brief' && briefs.length) { showBrief(); return; }   // 브리핑이 남아 있으면 그것부터
     panelFor = id || leaderId(); panelMode = 'home';
+    panelWant = true;
     makePanel(); sendPanel(); panel.webContents.send('mini:refresh');
+    ensureShown();
   }
+  // 창 내용이 크기를 알려 오지 않아도(숨은 창이 그리기를 멈춘 경우 등) 잠시 뒤 마지막 크기로 띄워요
+  function ensureShown() { setTimeout(() => { if (alive(panel) && panelWant && !panel.isVisible() && !presenting && (panelMode === 'brief' ? briefs.length : true)) placePanel(panelLastSize); }, 700); }
   function placePanel(size) {
     if (!alive(panel)) return;
     const pet = visible ? engine.pet(panelFor) : null;
@@ -212,15 +222,19 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
       x = a.x + a.width - w - 16; y = a.y + a.height - h - 16;
     }
     panel.setBounds({ x, y, width: w, height: h });
-    if (!panel.isVisible() && !presenting) { panel.show(); panel.focus(); }
+    if (!panelWant) return;                                        // 띄우라고 한 적 없으면(숨은 창이 다시 그린 것뿐이면) 안 띄워요
+    if (!panel.isVisible() && !presenting) { panelShownAt = Date.now(); panel.show(); panel.focus(); }
   }
   // 브리핑: { key, title, lines:[...], kind, log } — 캐릭터가 달려와 반응하고, 확인 버튼이 있는 창으로 전해요.
   // 확인을 누르면 본 것으로 기록해요(log:false인 가벼운 안내는 기록하지 않아요).
   function brief(item) {
-    const b = { key: String(item?.key || Date.now()), title: String(item?.title || '알림').slice(0, 60), lines: (Array.isArray(item?.lines) ? item.lines : [String(item?.text || '')]).map(x => String(x).slice(0, 300)).filter(Boolean).slice(0, 14), kind: String(item?.kind || ''), log: item?.log !== false };
+    const b = { key: String(item?.key || Date.now()), title: String(item?.title || '알림').slice(0, 60), lines: (Array.isArray(item?.lines) ? item.lines : [String(item?.text || '')]).map(x => String(x).slice(0, 300)).filter(Boolean).slice(0, 14), kind: String(item?.kind || ''), log: item?.log !== false, action: item?.action && typeof item.action === 'object' ? { type: String(item.action.type || ''), data: item.action.data ?? null, yes: String(item.action.yes || '예').slice(0, 20), no: String(item.action.no || '아니요').slice(0, 20) } : null };
     if (!b.lines.length) return false;
     if (briefs.some(x => x.key === b.key)) return true;            // 같은 브리핑은 한 번만
     if (b.log && briefLog?.seen(b.key)) return true;               // 오늘 이미 확인한 브리핑
+    const again = b.kind === 'alarm' || /^(lost|class|sched|qc):/.test(b.key);   // 알람·수업·일정·분실 신고는 다시 와도 알려요
+    b.sig = again ? '' : String(item?.sig || b.title + '\n' + b.lines.join('\n'));
+    if (b.sig && briefLog?.said(b.sig)) return true;               // 한 번 한 말은 다시 안 해요
     briefs.push(b);
     if (visible && engine.pets.size) { const id = engine.alert(b.kind, ''), p = wins.get(id); panelFor = id; if (p && alive(p.win) && !presenting) p.win.showInactive(); }
     showBrief();
@@ -228,17 +242,19 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
   }
   function showBrief() {
     if (!briefs.length) return;
-    panelMode = 'brief'; if (!engine.pet(panelFor)) panelFor = leaderId();
+    panelMode = 'brief'; panelWant = true; if (!engine.pet(panelFor)) panelFor = leaderId();
     makePanel(); sendPanel();
     if (alive(panel) && !panel.webContents.isLoading() && !presenting) panel.webContents.send('mini:refresh');
+    ensureShown();
   }
   function briefDone(key) {
     const i = briefs.findIndex(b => b.key === String(key)); if (i < 0) return panelState();
     const [b] = briefs.splice(i, 1);
     if (b.log) briefLog?.mark(b.key, b.title);
+    if (b.sig) briefLog?.remember(b.sig);
     if (briefs.length) { sendPanel(); return panelState(); }
     panelMode = 'home';
-    if (alive(panel)) panel.hide();
+    hidePanel();                                                  // 확인을 누르면 닫혀요. 큰 창은 캐릭터를 눌러야 열려요
     return panelState();
   }
 
@@ -278,15 +294,15 @@ function createPets({ app, rendererDir, preload, prefs, savePrefs, setMode, onPr
     ipcMain.handle('pet:hit', (e, on) => { const p = wins.get(byEvent(e)); if (p && alive(p.win)) p.win.setIgnoreMouseEvents(!on, { forward: true }); return true; });
     ipcMain.handle('pet3:dragStart', e => { const id = byEvent(e); if (!id) return false; drag = id; engine.dragStart(id, screen.getCursorScreenPoint()); return true; });
     ipcMain.handle('pet3:dragEnd', e => { const id = byEvent(e); if (drag && drag === id) { engine.dragMove(id, screen.getCursorScreenPoint()); engine.dragEnd(id); drag = null; savePositions(); } return true; });
-    ipcMain.handle('pet3:click', e => { const id = byEvent(e); if (id) { engine.click(id); const p = wins.get(id); if (p && alive(p.win)) p.win.focus(); } return true; });   // 포커스를 받아야 다른 곳 클릭(blur) 때 고정 말풍선을 닫을 수 있어요
+    ipcMain.handle('pet3:click', e => { const id = byEvent(e); if (id) engine.click(id); return true; });   // 포커스는 가져가지 않아요(캐릭터 창이 바로 닫히지 않게)   // 포커스를 받아야 다른 곳 클릭(blur) 때 고정 말풍선을 닫을 수 있어요
     ipcMain.handle('pet3:alert', (_, x) => bubble(String(x?.text || '').slice(0, 200), String(x?.kind || '')));
     ipcMain.handle('pet:menu', e => { const id = byEvent(e), p = wins.get(id), m = id && menuFor(id); if (m && p && alive(p.win)) m.popup({ window: p.win }); return true; });
     ipcMain.handle('pet:openPanel', e => { const id = byEvent(e); if (id) openPanel(id); return true; });
     ipcMain.handle('pet:openApp', () => { setMode('full'); return true; });
-    ipcMain.handle('panel:size', (_, size) => { placePanel(size); return true; });
-    ipcMain.handle('panel:close', () => { if (alive(panel) && panelMode !== 'brief') panel.hide(); return true; });
+    ipcMain.handle('panel:size', (_, size) => { panelLastSize = size; placePanel(size); return true; });
+    ipcMain.handle('panel:close', () => { if (alive(panel) && panelMode !== 'brief') hidePanel(); return true; });
     ipcMain.handle('panel:state', () => panelState());
-    ipcMain.handle('panel:hold', (_, on) => { panelHold = !!on; if (!on && alive(panel) && !presenting) { panel.show(); panel.focus(); } return true; });
+    ipcMain.handle('panel:hold', (_, on) => { panelHold = !!on; if (!on && alive(panel) && panelWant && !presenting) { panelShownAt = Date.now(); panel.show(); panel.focus(); } return true; });
     ipcMain.handle('brief:done', (_, key) => briefDone(key));
     ipcMain.handle('pet:brief', (_, x) => brief(x));
     ipcMain.handle('pet:feed', (e, files) => { const id = byEvent(e); if (!id || !Array.isArray(files)) return 0; const ok = files.slice(0, 20).filter(f => typeof f === 'string' && path.isAbsolute(f)); if (ok.length) offer(id, ok); return ok.length; });

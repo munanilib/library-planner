@@ -139,3 +139,21 @@ body[data-view="panel"] { padding: 6px; }
 .p-foot { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 .p-foot small { color: var(--sub); font-size: 11px; }
 .p-link { border: 0; background: transparent; color: var(--a); padding: 0 2px; font-size: 11px; cursor: pointer; text-decoration: underline; }
+
+/* 0.4.31: 예/아니요 브리핑, 물어보기 답 */
+.p-bask { justify-content: flex-end; gap: 8px; }
+.p-no { border: 1px solid var(--line, rgba(0,0,0,.15)); background: transparent; color: inherit; border-radius: 9px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+.p-berr { margin: 6px 0 0; color: #c62f3e; font-size: 13px; }
+.p-local .p-ltitle { margin: 0 0 4px; font-size: 13px; }
+.p-local p { margin: 2px 0; font-size: 13px; line-height: 1.45; }
+.p-local .p-ok { margin-top: 8px; }
+/* 할 일 칸에 쓴 수업: 수업 탭에 넣을지 묻는 상자 */
+.m-qc { margin-top: 8px; padding: 9px 10px; border: 1px solid var(--a); border-radius: 10px; background: var(--card); }
+.m-qc-q { margin: 0 0 8px; font-size: 13px; line-height: 1.45; }
+.m-qc-err { margin: 0 0 8px; color: #c62f3e; font-size: 12px; }
+.m-qc-btns { display: flex; gap: 6px; justify-content: flex-end; }
+.m-qc-btns button { border-radius: 8px; padding: 5px 10px; font-weight: 600; font-size: 12px; cursor: pointer; }
+.m-qc-todo { border: 1px solid var(--line); background: transparent; color: inherit; }
+.m-qc-yes { border: 0; background: var(--a); color: #fff; }
+.m-qc-btns button:disabled { opacity: .6; }
+.m-qc-done { margin: 8px 0 0; font-size: 13px; color: var(--a); font-weight: 600; }

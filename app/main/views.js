@@ -12,12 +12,12 @@ const MODES = ['full', 'widget', 'icon'];
 const CLOSE_ACTIONS = ['tray', 'widget', 'icon', 'quit', 'ask'];
 const LAYOUTS = ['single', 'horizontal', 'vertical', 'quad'];
 const ITEMS = ['classes', 'today', 'meal', 'memo', 'alarms'];
-const BUBBLES = ['class', 'morning', 'meal', 'due', 'alarm'];
+const BUBBLES = ['class', 'morning', 'meal', 'due', 'alarm', 'training', 'deadline'];
 
 const DEFAULTS = {
   closeAction: 'tray', startMode: 'full', hideOnPresent: true,
   widget: { layout: 'vertical', items: ['classes', 'today', 'meal'], opacity: 1, top: true, bounds: null },
-  pin: { bubbles: { class: true, morning: true, meal: true, due: true, alarm: true }, mealAt: '11:20' }
+  pin: { bubbles: { class: true, morning: true, meal: true, due: true, alarm: true, training: true, deadline: true }, mealAt: '11:20' }
 };
 
 function cleanPrefs(raw, petIds) {
@@ -59,9 +59,13 @@ function createViews({ app, getMain, setting, putSetting, preload, rendererDir, 
   // 브리핑 확인 기록: { 'YYYY-MM-DD': [{ key, title, at:'HH:MM' }] } — 최근 30일만 남겨요. 모두 이 PC의 설정 DB에만 저장돼요.
   const dayKey = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
   const readLog = () => { try { const v = JSON.parse(setting('brief_log') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+  const readSaid = () => { try { const v = JSON.parse(setting('brief_said') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const sigOf = s => require('crypto').createHash('sha1').update(String(s)).digest('hex').slice(0, 16);
   const briefLog = {
     today: () => readLog()[dayKey()] || [],
     seen: key => (readLog()[dayKey()] || []).some(x => x.key === key),
+    said: sig => readSaid().includes(sigOf(sig)),
+    remember: sig => { const h = sigOf(sig), list = readSaid().filter(x => x !== h); list.push(h); putSetting('brief_said', JSON.stringify(list.slice(-500))); },
     mark: (key, title) => {
       const log = readLog(), day = dayKey(), now = new Date();
       const list = (log[day] || []).filter(x => x.key !== key);

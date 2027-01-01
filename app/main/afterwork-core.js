@@ -62,6 +62,13 @@ function participantsFor(aw, eventId, ids) {
   let h = 0; for (const ch of String(eventId)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return [ids[h % ids.length]];
 }
+// 바탕화면에 없는 캐릭터를 따로 불러오면 화면을 가려요. 고른 캐릭터 중 바탕화면에 있는 것만 올리고, 하나도 없으면 바탕화면 캐릭터 한 명이 올라가요
+// mine: 바탕화면 캐릭터 종류들, all: 전체 캐릭터 종류들(바탕화면이 비어 있을 때만 써요)
+function pickParticipants(aw, eventId, mine, all) {
+  if (!mine.length) return participantsFor(aw, eventId, all);
+  const pick = participantsFor(aw, eventId, mine);
+  return pick.length ? pick : mine.slice(0, 1);
+}
 
 function phaseFor(ms, overtime = true) {
   if (ms > 3600e3) return 'hidden';
@@ -98,4 +105,4 @@ class LeaveEvent {
   }
 }
 
-module.exports = { DEFAULTS, MAX_PARTICIPANTS, clean, dateStr, isHolidayTitle, offDay, todayTarget, nextStart, participantsFor, phaseFor, hms, LeaveEvent, RELIEF_MS, EXIT_MS };
+module.exports = { DEFAULTS, MAX_PARTICIPANTS, clean, dateStr, isHolidayTitle, offDay, todayTarget, nextStart, participantsFor, pickParticipants, phaseFor, hms, LeaveEvent, RELIEF_MS, EXIT_MS };

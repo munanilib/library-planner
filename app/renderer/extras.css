@@ -301,3 +301,15 @@ body.setup-mode .titlebar-search, body.setup-mode .titlebar-pin { visibility: hi
 .tt-clash .tt-clash-ok { font-weight: 400; color: #7a6a40; border-style: dashed; }
 :root[data-mode="dark"] .tt-clash { background: #3a3220; color: #f1dca4; }
 :root[data-mode="dark"] .tt-clash button { background: #2a2418; border-color: #6d5a2a; color: inherit; }
+
+/* 연수: 필수 연수는 빨갛게 */
+.month-day-events .chip.k-s.req { background:#c62f3e; color:#fff; font-weight:800; }
+.month-agenda-item.req span { color:#c62f3e; font-weight:800; }
+.calendar-day-entry.req strong { color:#c62f3e; }
+.calendar-day-entry.req .kdot { background:#c62f3e; }
+:root[data-mode="dark"] .month-agenda-item.req span, :root[data-mode="dark"] .calendar-day-entry.req strong { color:#ff8a94; }
+.training-summary{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:0 0 12px;padding:10px 14px;border-radius:12px;background:rgba(80,120,200,.08);font-size:13px}
+.training-summary strong{font-size:15px}
+.training-summary.warn{background:rgba(198,47,62,.08)}
+.training-summary .req{color:#c62f3e;font-weight:600}
+@media (prefers-color-scheme:dark){.training-summary .req{color:#ff8a94}}

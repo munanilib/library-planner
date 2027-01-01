@@ -191,7 +191,7 @@ async function checkSchedule() {
   const within = (from, to) => hm >= from && hm < to;
   const classes = d.classes.filter(r => r.classes.length && r.startTime);
   // 수업 시작 전 준비: 캐릭터가 달려와서 알려요(업무 집중 모드에서도 꼭 필요한 알림이라 알려요)
-  if (on.class) for (const r of classes) if (within(addMin(r.startTime, -5), r.startTime) && once('class:' + r.label)) return tell('class:' + r.label, `${r.label} 수업 준비`, `곧 ${r.label} ${r.classes.map(c => c.group || '수업').join(', ')} 수업이에요 (${r.startTime}). 준비물 챙기세요!`);
+  // 수업 5분 전 알림은 메인에서 챙겨요(큰 창·위젯 모드에서도 알리려고). 같은 수업은 한 번만 알려요
   // 시간이 정해진 오늘 일정(도서관 예약·구글 캘린더·앱 일정) 10분 전: 캐릭터가 달려와서 알려요
   if (on.class) for (const e of d.schedule) if (e.time && within(addMin(e.time, -10), e.time) && once('sched:' + e.id)) return tell('sched:' + e.id, '곧 시작하는 일정', `${e.time}에 ${e.title.replace(/^📚\s*/u, '')} 있어요. 곧 시작해요!`);
   if (focus) return;                                                                 // 집중 모드는 필요한 알림만

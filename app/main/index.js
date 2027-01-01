@@ -29,6 +29,8 @@ const ical = require('./ical');
 if (process.env.PLANNER_USER_DATA) app.setPath('userData', process.env.PLANNER_USER_DATA);
 const { createViews } = require('./views');
 const todayLib = require('./today');
+const trainingLib = require('./training');
+const quickClass = require('./quickclass');
 const pinLock = require('./pin-lock');
 const extDir = require('./extensions');
 
@@ -117,6 +119,40 @@ function gcalNotify(list) {
   const body = list.slice(0, 4).map(line).join('\n') + (list.length > 4 ? `\n외 ${list.length - 4}개` : '');
   try { if (Notification.isSupported()) { const n = new Notification({ title, body }); n.on('click', () => { win?.show(); win?.focus(); }); n.show(); } } catch {}
   views?.notifyAlarm({ title: `새 일정 ${line(list[0])}${list.length > 1 ? ` 외 ${list.length - 1}개` : ''}` });
+}
+async function openExternalUrl(raw, browser) { const u=new URL(raw); if(!['http:','https:'].includes(u.protocol)) throw new Error('허용되지 않은 주소입니다.'); const url=u.toString(); if(browser==='chrome'||browser==='edge'){ if(await openInBrowser(browser,url)) return; } return shell.openExternal(url); }
+
+/* ---- 대출증 분실 신고 알림: 내 Apps Script가 돌려주는 '건수'만 확인해요. 학생 이름·바코드는 받지도 저장하지도 않아요 ---- */
+// 주소(비밀 열쇠 포함)와 시트 주소는 구글 캘린더 주소처럼 암호화해서 이 PC 설정에만 저장해요
+const lostGet = () => { try { const v = setting('lost_alert'); return v ? JSON.parse(decrypt(Buffer.from(v, 'base64'))) : null; } catch { return null; } };
+const lostPut = v => putSetting('lost_alert', encrypt(JSON.stringify(v)).toString('base64'));
+let lostError = '', lostCheckedAt = '';
+const lostState = () => { const c = lostGet(); return { connected: !!c, hasSheet: !!c?.sheet, open: c ? c.open : null, checkedAt: lostCheckedAt, error: lostError }; };
+function lostCheckUrl(raw) {
+  let u; try { u = new URL(String(raw || '').trim()); } catch { throw new Error('알림 주소가 올바르지 않아요. Apps Script 배포 주소(https://script.google.com/…/exec?key=…)를 붙여넣어 주세요.'); }
+  if (u.protocol !== 'https:' || u.hostname !== 'script.google.com' || !/\/exec$/.test(u.pathname)) throw new Error('알림 주소는 Apps Script 웹 앱 주소(https://script.google.com/…/exec)만 쓸 수 있어요.');
+  return u.toString();
+}
+async function lostFetch(url) {
+  let res; try { res = await net.fetch(url, { signal: AbortSignal.timeout(20000) }); } catch { throw new Error('알림 주소에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.'); }
+  if (!res.ok) throw new Error(`알림 주소에 연결하지 못했어요 (${res.status}). 배포할 때 '액세스 권한: 모든 사용자'로 했는지 확인해 주세요.`);
+  let j; try { j = JSON.parse(await res.text()); } catch { throw new Error('알림 주소의 답이 맞지 않아요. Apps Script 배포 주소(/exec)인지 확인해 주세요.'); }
+  if (j && j.error) throw new Error(j.error === 'key' ? '비밀 열쇠(key)가 맞지 않아요. 주소 끝의 ?key=… 를 확인해 주세요.' : '알림 주소가 시트를 읽지 못했어요. 시트의 탭 이름이 "분실"인지 확인해 주세요.');
+  const ok = k => Number.isInteger(j?.[k]) && j[k] >= 0 && j[k] <= 100000;
+  if (!ok('total') || !ok('open')) throw new Error('알림 주소의 답이 맞지 않아요. 안내한 Apps Script 코드를 붙여넣었는지 확인해 주세요.');
+  return { total: j.total, open: j.open };                                   // 건수 두 개 말고는 아무것도 남기지 않아요
+}
+function lostNotify(added, open) {
+  const title = '🪪 대출증 분실 신고', lines = [`새 분실 신고가 ${added}건 들어왔어요.`, `재발급을 기다리는 신고는 모두 ${open}건이에요.`];
+  try { if (Notification.isSupported()) { const n = new Notification({ title, body: lines.join('\n') }); n.on('click', () => { const s = lostGet()?.sheet; if (s) openExternalUrl(s, 'chrome').catch(() => {}); }); n.show(); } } catch {}
+  views?.brief({ key: 'lost:' + Date.now(), title, lines, kind: 'notice', log: false, action: lostGet()?.sheet ? { type: 'lostcard', yes: '분실 목록 열기', no: '나중에' } : null });
+}
+// 처음 연결할 때의 건수를 기준으로, 전체 신고 수(total)가 늘어난 만큼만 알려요(처리해서 줄어든 건 알리지 않아요)
+async function lostSync() {
+  const c = lostGet(); if (!c) return lostState();
+  try { const r = await lostFetch(c.url), added = r.total - c.total; lostPut({ ...c, ...r }); lostError = ''; lostCheckedAt = new Date().toISOString(); if (added > 0) lostNotify(added, r.open); }
+  catch (error) { lostError = error.message || '분실 신고를 확인하지 못했어요.'; }
+  return lostState();
 }
 async function gcalSync() {
   const url = gcalUrl();
@@ -284,6 +320,145 @@ async function maybeTodayBrief() {
   todayBriefBusy = true;
   try { const d = await miniSummary(); if (d && !d.locked && !d.error) views.brief(todayBrief(d)); } catch {} finally { todayBriefBusy = false; }
 }
+// 연수: 한 달 전부터 하루 한 번, 확인 버튼이 있는 캐릭터 창으로 알려 줘요(확인하면 그날은 다시 안 떠요)
+async function maybeTrainingBrief() {
+  try {
+    if (!views || setting('setup_complete') !== 'true' || (lockConfig() && !unlocked)) return;
+    if (views.prefs().pin?.bubbles?.training === false) return;
+    const day = today(), b = trainingLib.trainingBrief(trainingRows(), day);
+    if (b && !views.briefLog.seen(b.key)) views.brief(b);
+  } catch {}
+}
+async function maybeDeadlineBrief() {
+  try {
+    if (!views || setting('setup_complete') !== 'true' || (lockConfig() && !unlocked)) return;
+    if (views.prefs().pin?.bubbles?.deadline === false) return;
+    const b = trainingLib.deadlineBrief(all("SELECT id,title,record_date,content,details FROM records WHERE school_id=? AND module='training' AND section='공문·제출 마감'", [activeSchoolId()]), today());
+    if (b && !views.briefLog.seen(b.key)) views.brief(b);
+  } catch {}
+}
+const maybeBriefs = () => { maybeTodayBrief(); setTimeout(maybeTrainingBrief, 1500); setTimeout(maybeDeadlineBrief, 2500); };
+const trainingRows = () => all("SELECT id,title,record_date,content,details FROM records WHERE school_id=? AND module='training' AND section='연수'", [activeSchoolId()]);
+
+/* ---- 갑자기 생긴 수업: 메모·캐릭터 창에 "3교시 수업 1-1"처럼 쓰면 확인을 받고 변동 시간표(그날만)로 넣어요 ---- */
+const ttDetails = r => { try { return JSON.parse(r.details || '{}') || {}; } catch { return {}; } };
+const ttDescribe = classes => classes.map(c => [c.group, c.title].filter(Boolean).join(' ')).join(', ') || '빈 수업';
+function addExtraClass(x) {
+  requireUnlocked();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(x?.date || '')) ? String(x.date) : '';
+  if (!date) throw new Error('날짜를 알 수 없어요.');
+  const labels = listPeriods().map(p => p.label);
+  const periods = (Array.isArray(x.periods) ? x.periods : []).map(String).filter(p => /^\d{1,2}교시$/.test(p));
+  if (!periods.length) throw new Error('교시를 알 수 없어요.');
+  const missing = periods.filter(p => !labels.includes(p));
+  if (missing.length) throw new Error(`${missing.join(', ')} 시간이 설정에 없어요. 수업 > 시간표에서 교시 시간을 먼저 정해 주세요.`);
+  const sid = activeSchoolId(), add = { group: String(x.group || '').slice(0, 40), title: String(x.group ? (x.title === '수업' ? '' : x.title || '') : (x.title || '수업')).slice(0, 80) };
+  const changeRows = all("SELECT * FROM records WHERE school_id=? AND module='ttchange' AND record_date=?", [sid, date]);
+  const base = todayLib.dayClasses({ periods: listPeriods(), classRows: all("SELECT * FROM records WHERE school_id=? AND module='classes' AND section='시간표'", [sid]), rotationRows: all("SELECT * FROM records WHERE school_id=? AND module='rotation' AND section='격주' ORDER BY id", [sid]), changeRows, date, today: today() });
+  const done = [];
+  for (const period of periods) {
+    const ex = changeRows.find(r => ttDetails(r).period === period);
+    const same = c => String(c.group || '') === add.group && String(c.title || '') === add.title;
+    if (ex) {
+      const d = ttDetails(ex), classes = d.action === 'replace' && Array.isArray(d.classes) ? d.classes.filter(c => c && (c.group || c.title)) : [];
+      if (!classes.some(same)) classes.push(add);
+      const note = [d.note, '메모로 추가'].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+      run('UPDATE records SET title=?,content=?,details=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?', [`${period} ${ttDescribe(classes)}`.slice(0, 120), note, JSON.stringify({ ...d, period, action: 'replace', classes, note }), ex.id, sid]);
+    } else {
+      const cur = (base.find(p => p.label === period)?.classes || []).map(c => ({ group: String(c.group || ''), title: String(c.title || '') }));
+      const classes = cur.some(same) ? cur : [...cur, add];
+      run("INSERT INTO records(school_id,module,section,title,record_date,amount,content,details) VALUES(?,?,?,?,?,NULL,?,?)", [sid, 'ttchange', '변동', `${period} ${ttDescribe(classes)}`.slice(0, 120), date, '메모로 추가', JSON.stringify({ period, action: 'replace', classes, note: '메모로 추가', pair: '' })]);
+    }
+    done.push(period);
+  }
+  views?.refreshMini();
+  return { ok: true, date, periods: done };
+}
+// 메모에 수업이 적혀 있으면 캐릭터 창에서 확인을 받아요(바로 넣지 않아요)
+function offerExtraClass(text, key) {
+  try {
+    if (!views) return;
+    const q = quickClass.parseExtraClass(text, today()); if (!q) return;
+    views.brief({ key: 'qc:' + key, title: '수업 탭에 추가할까요?', lines: [`📚 ${q.label}`, '추가하면 그날 시간표·오늘 일정 브리핑·수업 5분 전 알림에 나와요.'], kind: 'notice', log: false, action: { type: 'quickclass', data: q, yes: '수업 탭에 추가', no: '안 할래요' } });
+  } catch {}
+}
+
+/* ---- 수업 5분 전 알림: 어떤 화면(큰 창·위젯·아이콘)이든 메인에서 챙겨요. 수업마다 한 번만 ---- */
+const classNotified = new Set();
+async function checkClassSoon() {
+  try {
+    if (!views || setting('setup_complete') !== 'true' || appLocked()) return;
+    if (views.prefs().pin?.bubbles?.class === false) return;
+    const d = await miniSummary(); if (!d || d.locked || !d.weekday) return;
+    const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+    for (const r of d.classes) {
+      if (!r.classes.length || !/^\d{2}:\d{2}$/.test(r.startTime || '')) continue;
+      const start = +r.startTime.slice(0, 2) * 60 + +r.startTime.slice(3, 5), key = 'class:' + r.label;
+      if (mins < start - 5 || mins >= start) continue;              // 시작 5분 전 ~ 시작 전에만(절전에서 늦게 깨면 지난 수업은 안 알려요)
+      const tag = d.date + '|' + r.label + '|' + r.startTime;
+      if (classNotified.has(tag) || views.briefLog.seen(key)) continue;
+      classNotified.add(tag);
+      views.brief({ key, title: `${r.label} 수업 준비`, lines: [`곧 ${r.label} ${r.classes.map(todayLib.classLabel).join(', ')} 수업이에요 (${r.startTime}).${r.changed ? ' (오늘만 바뀐 시간표)' : ''}`, '준비물 챙기세요!'], kind: 'notice' });
+      break;
+    }
+  } catch {}
+}
+
+/* ---- 캐릭터 창 물어보기: 급식·다음 수업·이번 주 일정·연수·마감 (이 PC에 있는 자료로만) ---- */
+const WEEK = '일월화수목금토';
+const mdDay = s => { const d = new Date(s + 'T12:00:00'); return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`; };
+async function askLocal(q) {
+  const text = String(q || '').trim().slice(0, 120); if (!text) return null;
+  if (appLocked()) return { kind: 'answer', title: '잠겨 있어요', lines: ['PIN 잠금을 먼저 풀어 주세요.'] };
+  const date = today(), sid = activeSchoolId(), n = text.replace(/\s+/g, '');
+  const qc = quickClass.parseExtraClass(text, date);
+  if (qc) return { kind: 'quickclass', title: '수업 탭에 추가할까요?', lines: [`📚 ${qc.label}`], data: qc };
+  if (/급식|점심|메뉴|밥|식단/.test(n)) {
+    const d = await miniSummary(); if (!d || d.locked) return null;
+    const tomorrow = /내일|다음/.test(n), meal = tomorrow ? d.mealNext?.meal || [] : d.meal || [];
+    const when = tomorrow ? `${mdDay(d.mealNext?.date || date)} 급식` : '오늘 급식';
+    if (!meal.length) return { kind: 'answer', title: when, lines: ['급식 정보가 없어요. 인터넷이 연결되면 나이스에서 받아 와요.'] };
+    return { kind: 'answer', title: when, lines: meal.map(m => `🍱 ${m.type ? m.type + ': ' : ''}${m.dishes.join(', ')}`) };
+  }
+  if (/다음수업|수업뭐|오늘수업|남은수업|몇교시|수업있|지금수업/.test(n)) {
+    const d = await miniSummary(); if (!d || d.locked) return null;
+    if (!d.weekday) return { kind: 'answer', title: '다음 수업', lines: ['오늘은 수업이 없는 날이에요.'] };
+    const hm = d.hm, list = d.classes.filter(r => r.classes.length);
+    const now = list.find(r => r.startTime <= hm && hm < r.endTime), next = list.filter(r => r.startTime > hm);
+    if (/오늘수업|남은수업/.test(n) || !next.length) {
+      const all2 = /오늘수업/.test(n) ? list : next;
+      return { kind: 'answer', title: /오늘수업/.test(n) ? '오늘 수업' : '남은 수업', lines: all2.length ? all2.map(r => `📚 ${r.label} ${r.startTime} ${r.classes.map(todayLib.classLabel).join(', ')}${r.changed ? ' (오늘만 바뀜)' : ''}`) : ['오늘 남은 수업이 없어요. 수고 많으셨어요!'] };
+    }
+    const r = next[0];
+    return { kind: 'answer', title: '다음 수업', lines: [`${now ? `지금은 ${now.label} ${now.classes.map(todayLib.classLabel).join(', ')} 수업 중이에요. ` : ''}다음은 ${r.label} (${r.startTime}) ${r.classes.map(todayLib.classLabel).join(', ')}${r.changed ? ' (오늘만 바뀜)' : ''}이에요.`, ...(next.length > 1 ? [`그다음: ${next.slice(1, 4).map(x => `${x.label} ${x.classes.map(todayLib.classLabel).join(', ')}`).join(' · ')}`] : [])] };
+  }
+  if (/연수/.test(n)) {
+    const rows = trainingRows(), up = trainingLib.upcoming(rows, date, 120), sum = trainingLib.yearSummary(rows, date.slice(0, 4), date);
+    const lines = up.length ? up.slice(0, 6).map(trainingLib.lineOf) : ['앞으로 120일 안에 넣어 둔 연수가 없어요.'];
+    lines.push(`📊 ${trainingLib.summaryLine(sum)}`);
+    if (sum.required.missed.length) lines.push(`⚠️ 날짜가 지났는데 이수 표시가 없는 필수 연수: ${sum.required.missed.map(x => x.title).join(', ')}`);
+    return { kind: 'answer', title: '연수', lines };
+  }
+  if (/마감|공문|제출|보고/.test(n)) {
+    const list = trainingLib.deadlines(all("SELECT id,title,record_date,content,details FROM records WHERE school_id=? AND module='training' AND section='공문·제출 마감'", [sid]).map(r => { const d = ttDetails(r); return { ...r, details: JSON.stringify({ ...d, notifyFrom: 60 }) }; }), date);
+    return { kind: 'answer', title: '공문·제출 마감', lines: list.length ? list.slice(0, 8).map(trainingLib.deadlineLine) : ['처리 안 한 마감이 없어요.'] };
+  }
+  if (/행사|일정|이번주|오늘일정|내일일정/.test(n)) {
+    const t = new Date(date + 'T12:00:00'), mon = new Date(t); mon.setDate(t.getDate() - ((t.getDay() + 6) % 7)); const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+    let from = localDate(mon), to = localDate(sun), title = '이번 주 일정·행사';
+    if (/오늘/.test(n)) { from = to = date; title = '오늘 일정·행사'; } else if (/내일/.test(n)) { const x = new Date(t); x.setDate(t.getDate() + 1); from = to = localDate(x); title = '내일 일정·행사'; } else if (/다음주/.test(n)) { mon.setDate(mon.getDate() + 7); sun.setDate(sun.getDate() + 7); from = localDate(mon); to = localDate(sun); title = '다음 주 일정·행사'; }
+    const items = [];
+    for (const s2 of withNeis(withGcal(all('SELECT * FROM schedule WHERE school_id=? AND event_date BETWEEN ? AND ? ORDER BY event_date,start_time,id', [sid, from, to]), from, to), from, to)) items.push({ date: s2.event_date, time: s2.start_time || '', title: s2.title });
+    for (const r of all("SELECT title,record_date,details,module,section FROM records WHERE school_id=? AND record_date BETWEEN ? AND ? AND ((module='calendar' AND section='월간 캘린더') OR (module='events' AND section='일반행사') OR (module='training'))", [sid, from, to])) {
+      const d = ttDetails(r), tag = r.module === 'events' ? '🎉 ' : r.section === '연수' ? (d.level === '필수' ? '🎓[필수] ' : '🎓 ') : r.module === 'training' ? '📄마감 ' : '';
+      items.push({ date: r.record_date, time: d.startTime || '', title: tag + r.title });
+    }
+    items.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'));
+    return { kind: 'answer', title, lines: items.length ? items.slice(0, 14).map(i => `${mdDay(i.date)} ${i.time ? i.time + ' ' : ''}${String(i.title).replace(/^📚\s*/u, '')}`) : ['등록된 일정·행사가 없어요.'] };
+  }
+  return null;
+}
+
 // 내선번호부: 이 PC의 설정 DB에만 저장해요
 const extData = () => { try { const v = JSON.parse(setting('ext_directory') || 'null'); return v && Array.isArray(v.entries) ? v : { entries: [] }; } catch { return { entries: [] }; } };
 const extInfo = () => { const v = extData(); return { count: v.entries.length, file: v.file || '', importedAt: v.importedAt || '' }; };
@@ -521,7 +696,9 @@ function registerIpc() {
   });
   ipcMain.handle('memo:save', (_, body) => {
     if (!String(body).trim()) throw new Error('메모 내용을 입력하세요.');
-    return run('INSERT INTO memos(school_id,body) VALUES(?,?)', [activeSchoolId(),String(body).trim()]);
+    const res = run('INSERT INTO memos(school_id,body) VALUES(?,?)', [activeSchoolId(),String(body).trim()]);
+    offerExtraClass(String(body), 'memo' + (res?.lastInsertRowid ?? Date.now()));
+    return res;
   });
   ipcMain.handle('memo:update', (_, id, body) => {
     const clean = String(body || '').trim();
@@ -546,7 +723,9 @@ function registerIpc() {
       if (!current) throw new Error('수정할 기록을 찾지 못했습니다.');
       return run('UPDATE records SET title=?,record_date=?,amount=?,content=?,details=?,updated_at=CURRENT_TIMESTAMP WHERE id=?', [x.title.trim(),x.recordDate||null,amount,x.content||'',JSON.stringify(details),Number(x.id)]);
     }
-    return run('INSERT INTO records(school_id,module,section,title,record_date,amount,content,details) VALUES(?,?,?,?,?,?,?,?)', [activeSchoolId(),x.module,x.section,x.title.trim(),x.recordDate||null,amount,x.content||'',JSON.stringify(details)]);
+    const res = run('INSERT INTO records(school_id,module,section,title,record_date,amount,content,details) VALUES(?,?,?,?,?,?,?,?)', [activeSchoolId(),x.module,x.section,x.title.trim(),x.recordDate||null,amount,x.content||'',JSON.stringify(details)]);
+    if (x.module === 'memo') offerExtraClass(`${x.title} ${x.content || ''}`, 'rec' + (res?.lastInsertRowid ?? Date.now()));   // 메모에 적은 갑자기 생긴 수업
+    return res;
   });
   ipcMain.handle('record:delete', (_, id, module, section) => run('DELETE FROM records WHERE id=? AND school_id=? AND module=? AND section=?',[Number(id),activeSchoolId(),module,section]));
   const attachmentRow = id => db.prepare('SELECT * FROM record_attachments WHERE id=? AND school_id=?').get(Number(id),activeSchoolId());
@@ -694,11 +873,16 @@ function registerIpc() {
   ipcMain.handle('link:save', (_, x) => { const f = linkFields(x); return run('INSERT INTO web_links(school_id,name,url,icon,show_home,browser) VALUES(?,?,?,?,?,?)', [activeSchoolId(), f.name, f.url, f.icon, f.showHome, f.browser]); });
   ipcMain.handle('link:update', (_, x) => { const f = linkFields(x); return run('UPDATE web_links SET name=?,url=?,icon=?,show_home=?,browser=? WHERE id=? AND school_id=?', [f.name, f.url, f.icon, f.showHome, f.browser, Number(x?.id), activeSchoolId()]); });
   ipcMain.handle('link:delete', (_, id) => run('DELETE FROM web_links WHERE id=? AND school_id=?', [Number(id), activeSchoolId()]));
+  ipcMain.handle('lost:state', () => lostState());
+  ipcMain.handle('lost:save', async (_, x) => { const url = lostCheckUrl(x?.url), sheet = String(x?.sheet || '').trim() ? normalizeLink(x.sheet).toString() : ''; const r = await lostFetch(url); lostPut({ url, sheet, ...r }); lostError = ''; lostCheckedAt = new Date().toISOString(); return lostState(); });
+  ipcMain.handle('lost:sync', () => lostSync());
+  ipcMain.handle('lost:clear', () => { run('DELETE FROM settings WHERE key=?', ['lost_alert']); lostError = ''; lostCheckedAt = ''; return lostState(); });
+  ipcMain.handle('lost:open', () => { const s = lostGet()?.sheet; if (!s) throw new Error('분실 목록 시트 주소를 아직 넣지 않았어요.'); return openExternalUrl(s, 'chrome'); });
   ipcMain.handle('gcal:state', () => gcalState());
   ipcMain.handle('gcal:save', async (_, raw) => { const url = ical.normalizeIcsUrl(raw); const data = await gcalFetch(url); putSetting('gcal_url', encrypt(url).toString('base64')); putSetting('gcal_cache', JSON.stringify(data)); gcalError = ''; return gcalState(); });
   ipcMain.handle('gcal:sync', () => gcalSync());
   ipcMain.handle('gcal:clear', () => { run('DELETE FROM settings WHERE key IN (?,?)', ['gcal_url', 'gcal_cache']); gcalError = ''; return gcalState(); });
-  ipcMain.handle('external:open', async (_, raw, browser) => { const u=new URL(raw); if(!['http:','https:'].includes(u.protocol)) throw new Error('허용되지 않은 주소입니다.'); const url=u.toString(); if(browser==='chrome'||browser==='edge'){ if(await openInBrowser(browser,url)) return; } return shell.openExternal(url); });
+  ipcMain.handle('external:open', (_, raw, browser) => openExternalUrl(raw, browser));
   ipcMain.handle('account:list', () => all('SELECT id,site_name,url,memo,updated_at FROM accounts WHERE school_id=? ORDER BY site_name', [activeSchoolId()]));
   ipcMain.handle('account:save', (_, x) => run('INSERT INTO accounts(school_id,site_name,url,encrypted_id,encrypted_password,memo) VALUES(?,?,?,?,?,?)', [activeSchoolId(),x.siteName.trim(),x.url||'',encrypt(x.userId),encrypt(x.password),x.memo||'']));
   ipcMain.handle('account:reveal', (_, id, field) => {
@@ -744,6 +928,21 @@ function registerIpc() {
     return extInfo();
   });
   ipcMain.handle('ext:lookup', (_, q) => { const v = extData(); return { count: v.entries.length, ...extDir.lookup(v.entries, String(q || '').slice(0, 80)) }; });
+  ipcMain.handle('quickclass:add', (_, x) => addExtraClass(x));
+  ipcMain.handle('quickclass:parse', (_, text) => quickClass.parseExtraClass(String(text || '').slice(0, 120), today()));
+  ipcMain.handle('ask:local', (_, q) => askLocal(q));
+  ipcMain.handle('training:summary', (_, year) => { requireUnlocked(); const y = /^\d{4}$/.test(String(year)) ? String(year) : today().slice(0, 4); return { ...trainingLib.yearSummary(trainingRows(), y, today()), line: trainingLib.summaryLine(trainingLib.yearSummary(trainingRows(), y, today())) }; });
+  // 내선번호 엑셀 양식(이름·부서·업무·직책·학년반·내선번호)을 원하는 곳에 저장해요
+  ipcMain.handle('ext:template', async e => {
+    const owner = BrowserWindow.fromWebContents(e.sender) || undefined;
+    const opts = { title: '내선번호 양식 저장', defaultPath: path.join(app.getPath('documents'), '내선번호_양식.xlsx'), buttonLabel: '양식 저장', filters: [{ name: '엑셀', extensions: ['xlsx'] }] };
+    const r = owner ? await dialog.showSaveDialog(owner, opts) : await dialog.showSaveDialog(opts);
+    if (r.canceled || !r.filePath) return { canceled: true };
+    const dest = /\.xlsx$/i.test(r.filePath) ? r.filePath : r.filePath + '.xlsx';
+    fs.writeFileSync(dest, fs.readFileSync(path.join(__dirname, '../assets/ext-template.xlsx')));
+    shell.showItemInFolder(dest);
+    return { saved: true, file: path.basename(dest) };
+  });
   ipcMain.handle('ext:clear', () => { run('DELETE FROM settings WHERE key=?', ['ext_directory']); return extInfo(); });
   // 겹친 격주 수업 정리: 고른 수업(id)은 그 날짜가 있는 주의 차례로, 같은 요일·교시의 나머지는 다른 주 차례로 바꿔요
   ipcMain.handle('timetable:pickWeek', (_, id, date) => {
@@ -772,7 +971,7 @@ function registerIpc() {
     const c = lockConfig(); if (!c) { unlocked = true; return lockState(); }
     const wait = lockGate.wait(); if (wait) throw new Error(`여러 번 틀렸어요. ${wait}초 뒤에 다시 해 주세요.`);
     if (!pinLock.verifyPin(pin, c)) { lockGate.fail(); throw new Error('PIN이 맞지 않아요.'); }
-    lockGate.ok(); unlocked = true; broadcastLock(); setTimeout(maybeTodayBrief, 800); return lockState();
+    lockGate.ok(); unlocked = true; broadcastLock(); setTimeout(maybeBriefs, 800); return lockState();
   });
   ipcMain.handle('lock:lock', () => lockNow());
   ipcMain.handle('lock:set', (_, x) => {
@@ -856,7 +1055,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
     const url = new URL(details.url);
-    const allowedOrigins=['https://open.neis.go.kr','https://api.open-meteo.com','https://geocoding-api.open-meteo.com','https://air-quality-api.open-meteo.com','https://texttospeech.googleapis.com','https://translate.google.com','https://calendar.google.com'];
+    const allowedOrigins=['https://open.neis.go.kr','https://api.open-meteo.com','https://geocoding-api.open-meteo.com','https://air-quality-api.open-meteo.com','https://texttospeech.googleapis.com','https://translate.google.com','https://calendar.google.com','https://script.google.com','https://script.googleusercontent.com']   // 분실 신고 알림(Apps Script 주소는 googleusercontent로 넘어가요);
     // The update server (e.g. GitHub) must be reachable, otherwise automatic updates are blocked as ERR_BLOCKED_BY_CLIENT.
     let allowed = ['file:', 'data:'].includes(url.protocol) || allowedOrigins.includes(url.origin);
     if (!allowed && url.protocol === 'https:') { try { allowed = updateOrigins(updater?.state().url).has(url.origin); } catch {} }
@@ -873,9 +1072,9 @@ app.whenReady().then(() => {
   // 캐릭터 보이기/숨기기 단축키 (다른 프로그램이 이미 쓰고 있으면 조용히 넘어가요)
   try { globalShortcut.register('CommandOrControl+Alt+K', () => views.togglePets()); } catch {}
   // 컴퓨터를 켜서(앱 시작) · 잠금을 풀어서 · 절전에서 돌아와서 화면을 보면 오늘 일정 브리핑
-  setTimeout(maybeTodayBrief, 6000);
-  powerMonitor.on('unlock-screen', () => setTimeout(maybeTodayBrief, 2500));
-  powerMonitor.on('resume', () => setTimeout(maybeTodayBrief, 4000)); setTimeout(() => gcalSync().catch(() => {}), 4000); setInterval(() => gcalSync().catch(() => {}), 10 * 60 * 1000); alarmTimer=setInterval(checkAlarms,15000); powerMonitor.on('resume',checkAlarms); checkAlarms();
+  setTimeout(maybeBriefs, 6000); setInterval(checkClassSoon, 20000); setTimeout(checkClassSoon, 8000);
+  powerMonitor.on('unlock-screen', () => setTimeout(maybeBriefs, 2500));
+  powerMonitor.on('resume', () => setTimeout(maybeBriefs, 4000)); setTimeout(() => gcalSync().catch(() => {}), 4000); setTimeout(() => lostSync().catch(() => {}), 10000); setInterval(() => lostSync().catch(() => {}), 3 * 60 * 1000).unref(); setInterval(() => gcalSync().catch(() => {}), 10 * 60 * 1000); alarmTimer=setInterval(checkAlarms,15000); powerMonitor.on('resume',checkAlarms); checkAlarms();
   win.webContents.once('did-finish-load',()=>setTimeout(()=>updater.check(),15000));
   setInterval(()=>updater.check(),60*60*1000).unref();
 });

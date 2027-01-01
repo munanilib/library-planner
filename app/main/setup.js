@@ -1,7 +1,7 @@
 const THEMES = ['green', 'blue', 'pink', 'purple', 'orange'];
 const LEVELS = ['elementary', 'middle', 'high'];
 const LOAN_METHODS = ['weekday', 'weekdayTime', 'weekly', 'roster'];
-const TAB_KEYS = ['journal', 'calendar', 'events', 'monthlyProgram', 'housekeeping', 'budget', 'school', 'memo', 'info'];
+const TAB_KEYS = ['journal', 'calendar', 'training', 'events', 'monthlyProgram', 'housekeeping', 'budget', 'school', 'memo', 'info'];
 const DATE_KEYS = ['springStart', 'summerBreak', 'fallStart', 'winterBreak'];
 const academicYearNow = () => { const now = new Date(); return now.getFullYear() - (now.getMonth() < 2 ? 1 : 0); };
 

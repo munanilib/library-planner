@@ -56,11 +56,20 @@ function classesHtml(d, { compact = false } = {}) {
     return `<li class="${now ? 'now' : ''} ${past ? 'past' : ''}"><b>${esc(r.label)}</b><time>${esc(r.startTime)}</time><span class="m-what">${what}${r.changed ? `<em class="m-chg" title="${esc(r.note || '변동 시간표')}">변동</em>` : ''}${clash}</span></li>`;
   }).join('')}</ul>`;
 }
+/* 할 일 칸에 "5교시 수업", "5교시 2-3 수업"처럼 쓰면: 수업 탭(오늘 수업)에 넣을지 먼저 물어봐요 */
+let pendingClass = null;   // { data, text, err }
+let qcDone = null;         // { msg, until } 넣은 뒤 잠깐 보여 주는 한 줄
+const cleanErr = e => String(e?.message || e || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+function pendingHtml() {
+  const p = pendingClass;
+  if (!p) return qcDone && Date.now() < qcDone.until ? `<p class="m-qc-done">✅ ${esc(qcDone.msg)}</p>` : '';
+  return `<div class="m-qc" role="group" aria-label="수업으로 넣을까요"><p class="m-qc-q">📚 <b>${esc(p.data.label)}</b><br>수업 탭에 추가할까요?</p>${p.err ? `<p class="m-qc-err">${esc(p.err)}</p>` : ''}<div class="m-qc-btns"><button type="button" class="m-qc-todo" data-qc-todo>할 일로 추가</button><button type="button" class="m-qc-yes" data-qc-yes>${p.err ? '다시 시도' : '수업 탭에 추가'}</button></div></div>`;
+}
 function todayHtml(d) {
   const tasks = d.tasks.map(t => `<li class="${t.done ? 'done' : ''}"><label><input type="checkbox" data-task="${t.id}" ${t.done ? 'checked' : ''}><span>${esc(t.title)}</span></label>${t.time ? `<time>${esc(t.time)}</time>` : ''}${t.due < d.date && !t.done ? '<em class="m-late">밀림</em>' : ''}</li>`).join('');
   const sched = d.schedule.map(s => `<li class="m-sched"><span class="m-dot ${s.source ? 'src-' + esc(s.source) : ''}"></span><span>${esc(s.title)}</span><time>${esc(s.time || '종일')}</time></li>`).join('');
   const allDone = d.tasks.length && d.tasks.every(t => t.done) ? '<p class="p-alldone">✅ 오늘 할 일을 다 했어요!</p>' : '';
-  return `${tasks || sched ? `<ul class="m-list">${sched}${tasks}</ul>` : emptyHtml('오늘 할 일과 일정이 없어요.')}${allDone}<form class="m-add" data-add="task"><input name="t" placeholder="할 일 추가" autocomplete="off" maxlength="120"><button aria-label="추가">＋</button></form>`;
+  return `${tasks || sched ? `<ul class="m-list">${sched}${tasks}</ul>` : emptyHtml('오늘 할 일과 일정이 없어요.')}${allDone}<form class="m-add" data-add="task"><input name="t" placeholder="할 일 추가" autocomplete="off" maxlength="120"><button aria-label="추가">＋</button></form>${pendingHtml()}`;
 }
 function mealHtml(d) {
   if (!d.meal.length) return emptyHtml('급식 정보가 없어요. 설정에서 학교를 고르면 자동으로 받아와요.');
@@ -80,8 +89,24 @@ function wireItems(root) {
     e.preventDefault();
     const v = f.t.value.trim(); if (!v) return;
     f.t.value = '';
-    act(() => f.dataset.add === 'memo' ? api.saveMemo(v) : api.saveTask({ title: v, dueDate: data.date, priority: 0 }));
+    if (f.dataset.add === 'memo') return act(() => api.saveMemo(v));
+    act(async () => {
+      qcDone = null;
+      let qc = null; try { qc = await api.quickClassParse(v); } catch {}
+      if (qc) { pendingClass = { data: qc, text: v, err: '' }; return; }   // 수업이면 먼저 물어봐요(할 일로는 아직 안 넣어요)
+      pendingClass = null;
+      return api.saveTask({ title: v, dueDate: data.date, priority: 0 });
+    });
   });
+  root.querySelectorAll('[data-qc-yes]').forEach(b => b.onclick = () => { const p = pendingClass; if (!p) return; b.disabled = true;
+    let msg = '';
+    act(async () => {
+      try { const r = await api.quickClassAdd(p.data); pendingClass = null; msg = `${r.periods.join('·')} 수업을 ${r.date === data.date ? '오늘 수업에' : '수업 탭에'} 넣었어요.`; }
+      catch (e) { p.err = cleanErr(e) || '추가하지 못했어요.'; }
+      if (msg) { qcDone = { msg, until: Date.now() + 8000 }; setTimeout(() => { qcDone = null; render(); }, 8100); }
+    }); });
+  root.querySelectorAll('[data-qc-todo]').forEach(b => b.onclick = () => { const p = pendingClass; if (!p) return; pendingClass = null; b.disabled = true;
+    act(() => api.saveTask({ title: p.text, dueDate: data.date, priority: 0 })); });
 }
 const lockedHtml = () => `<div class="m-locked"><span>🔒</span><p>잠겨 있어요.</p><button type="button" data-open-app>앱에서 PIN 입력</button></div>`;
 
@@ -154,22 +179,41 @@ const Panel = {
       if (b.dataset.toWidget !== undefined) { api.panelClose(); api.viewMode('widget'); }
       if (b.dataset.close !== undefined) api.panelClose();
       if (b.dataset.briefOk !== undefined) this.confirm(b);
+      if (b.dataset.briefYes !== undefined) this.confirm(b, true);
+      if (b.dataset.qcAdd !== undefined) this.addClass(b);
       if (b.dataset.extImport !== undefined) this.importExt();
       if (b.dataset.extClear !== undefined) this.clearExt();
+      if (b.dataset.extTemplate !== undefined) this.saveTemplate();
       if (b.dataset.copy) { navigator.clipboard?.writeText(b.dataset.copy).then(() => this.flash(`${b.dataset.copy} 복사했어요.`), () => {}); }
     });
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && this.st.mode !== 'brief') api.panelClose();
-      if (e.key === 'Enter' && this.st.mode === 'brief' && !(e.target.tagName === 'INPUT')) { const b = $('[data-brief-ok]'); if (b) this.confirm(b); }
+      if (e.key === 'Enter' && this.st.mode === 'brief' && !(e.target.tagName === 'INPUT') && !this.st.brief?.action) { const b = $('[data-brief-ok]'); if (b) this.confirm(b); }
     });
     api.onPanelState(st => { const was = this.st.mode; this.st = st; if (st.mode === 'home' && was === 'brief') { this.answer = null; } this.render(true); });
     try { this.st = await api.panelState(); } catch {}
     try { this.ext = await api.extInfo(); } catch {}
   },
-  flash(text) { const n = $('#pNote'); if (n) { n.textContent = text; n.hidden = false; clearTimeout(n._x); n._x = setTimeout(() => { n.hidden = true; }, 5000); } },
-  async confirm(btn) {
+  // 안내 한 줄: 창을 다시 그려도 6초 동안은 남아 있어요
+  flash(text) { this.note = { text, until: Date.now() + 6000 }; const n = $('#pNote'); if (n) { n.textContent = text; n.hidden = false; } clearTimeout(this._noteT); this._noteT = setTimeout(() => { this.note = null; const m = $('#pNote'); if (m) m.hidden = true; }, 6000); },
+  async confirm(btn, yes = false) {
     btn.disabled = true;
-    try { this.st = await api.briefDone(this.st.brief?.key); } catch {}
+    const b = this.st.brief;
+    if (yes && b?.action?.type === 'quickclass') {
+      try { const r = await api.quickClassAdd(b.action.data); this.briefErr = ''; this.lastAdded = `${r.periods.join('·')} 수업을 넣었어요.`; }
+      catch (e) { this.briefErr = (e.message || '추가하지 못했어요.').replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); btn.disabled = false; return this.render(true); }
+    }
+    if (yes && b?.action?.type === 'lostcard') { try { await api.lostOpen(); } catch {} }
+    this.briefErr = '';
+    try { this.st = await api.briefDone(b?.key); } catch {}
+    this.render(true);
+    if (this.lastAdded && this.st.mode !== 'brief') { this.flash(this.lastAdded); this.lastAdded = ''; }
+  },
+  async addClass(btn) {
+    const data = this.answer?.local?.data; if (!data) return;
+    btn.disabled = true;
+    try { const r = await api.quickClassAdd(data); this.answer = { local: { kind: 'answer', title: '수업 탭에 넣었어요 ✅', lines: [`📚 ${data.label}`, '그날 시간표와 브리핑, 수업 5분 전 알림에 나와요.'] } }; this.q = ''; }
+    catch (e) { this.answer = { local: { kind: 'answer', title: '추가하지 못했어요', lines: [(e.message || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '')] } }; }
     this.render(true);
   },
   async importExt() {
@@ -178,10 +222,20 @@ const Panel = {
     catch (e) { this.flash(e.message || '불러오지 못했어요.'); }
     finally { await api.panelHold(false); this.render(true); }
   },
+  async saveTemplate() {
+    await api.panelHold(true);
+    try { const r = await api.extTemplate(); if (!r.canceled) this.flash(`${r.file}로 저장했어요. 이름과 내선번호를 채운 뒤 "파일 불러오기"로 넣어 주세요.`); }
+    catch (e) { this.flash(cleanErr(e) || '양식을 저장하지 못했어요.'); }
+    finally { await api.panelHold(false); this.render(true); }
+  },
   async clearExt() { this.ext = await api.extClear(); this.answer = null; this.flash('내선번호부를 지웠어요.'); this.render(true); },
   async ask(q) {
     this.q = q;
     if (!q.trim()) { this.answer = null; return this.render(true); }
+    // 급식·다음 수업·이번 주 일정·연수·마감, "3교시 수업 1-1" 같은 수업 추가는 먼저 알아듣고, 아니면 내선번호를 찾아요
+    let local = null; try { local = await api.askLocal(q); } catch {}
+    if (this.q !== q) return;
+    if (local) { this.answer = { local }; return this.render(true); }
     try { this.answer = await api.extLookup(q); } catch (e) { this.answer = { error: e.message }; }
     this.render(true);
   },
@@ -190,12 +244,13 @@ const Panel = {
     const icon = b.kind === 'alarm' ? '🔔' : b.kind === 'break' ? '☕' : '📣';
     return `<div class="p-panel p-brief"><header><strong>${icon} ${esc(this.st.name)}의 브리핑</strong>${this.st.left ? `<small class="p-left">${this.st.left}개 더 있어요</small>` : ''}</header>
       <h3 class="p-btitle">${esc(b.title)}</h3><div class="p-lines">${b.lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>
-      <footer class="p-bfoot"><small>확인을 누르면 본 것으로 기록돼요</small><button type="button" class="p-ok" data-brief-ok autofocus>확인</button></footer></div>`;
+      ${this.briefErr ? `<p class="p-berr">${esc(this.briefErr)}</p>` : ''}${b.action ? `<footer class="p-bfoot p-bask"><button type="button" class="p-no" data-brief-ok>${esc(b.action.no || '아니요')}</button><button type="button" class="p-ok" data-brief-yes autofocus>${esc(b.action.yes || '예')}</button></footer>` : `<footer class="p-bfoot"><small>확인을 누르면 본 것으로 기록돼요</small><button type="button" class="p-ok" data-brief-ok autofocus>확인</button></footer>`}</div>`;
   },
   answerHtml() {
     const a = this.answer; if (!a) return '';
+    if (a.local) { const l = a.local; return `<div class="p-answer p-local"><h4 class="p-ltitle">${esc(l.title)}</h4>${l.lines.map(x => `<p>${esc(x)}</p>`).join('')}${l.kind === 'quickclass' ? '<button type="button" class="p-ok" data-qc-add>수업 탭에 추가</button>' : ''}</div>`; }
     if (a.error) return `<div class="p-answer">${emptyHtml(a.error)}</div>`;
-    if (!a.count) return `<div class="p-answer"><p class="m-empty">아직 내선번호 파일을 안 불러왔어요. 이름·부서·내선번호 칸이 있는 엑셀이나 CSV를 넣어 주세요.</p><button type="button" class="p-mini" data-ext-import>📒 파일 불러오기</button></div>`;
+    if (!a.count) return `<div class="p-answer"><p class="m-empty">아직 내선번호 파일을 안 불러왔어요. 이름·부서·내선번호 칸이 있는 엑셀이나 CSV를 넣어 주세요.</p><button type="button" class="p-mini" data-ext-import>📒 파일 불러오기</button> <button type="button" class="p-mini" data-ext-template>📄 양식 받기</button></div>`;
     if (!a.terms.length) return `<div class="p-answer"><p class="m-empty">누구 번호를 찾을까요? 이름이나 부서를 쳐 주세요.</p></div>`;
     if (!a.matches.length) return `<div class="p-answer"><p class="m-empty">"${esc(a.terms.map(x => x[0]).join(' '))}"에 맞는 번호를 못 찾았어요. 이름이나 부서 한 단어로 다시 쳐 보세요.</p></div>`;
     return `<div class="p-answer"><ul class="p-ext">${a.matches.map(m => `<li><span><b>${esc(m.name || m.dept)}</b>${m.name && m.dept ? `<small>${esc(m.dept)}</small>` : ''}</span><button type="button" class="p-num" data-copy="${esc(m.ext)}" title="눌러서 복사">☎ ${esc(m.ext)}</button></li>`).join('')}</ul>${a.total > a.matches.length ? `<small class="p-more">${a.total - a.matches.length}개 더 있어요. 조금 더 자세히 쳐 보세요.</small>` : ''}</div>`;
@@ -203,14 +258,14 @@ const Panel = {
   tasksHtml(d) {
     const open = d.tasks.filter(t => !t.done), shown = open.slice(0, 5);
     const list = open.length ? `<ul class="m-list p-tasks">${shown.map(t => `<li><label><input type="checkbox" data-task="${t.id}"><span>${esc(t.title)}</span></label>${t.time ? `<time>${esc(t.time)}</time>` : ''}${t.due < d.date ? '<em class="m-late">밀림</em>' : ''}</li>`).join('')}</ul>${open.length > shown.length ? `<small class="p-more">${open.length - shown.length}개 더 있어요</small>` : ''}` : '<p class="p-alldone">✅ 오늘 할 일을 다 했어요!</p>';
-    return `${list}<form class="m-add" data-add="task"><input name="t" placeholder="할 일 추가 (Enter)" autocomplete="off" maxlength="120"><button aria-label="추가">＋</button></form>`;
+    return `${list}<form class="m-add" data-add="task"><input name="t" placeholder="할 일 추가 (Enter) · 예: 5교시 2-3 수업" autocomplete="off" maxlength="120"><button aria-label="추가">＋</button></form>${pendingHtml()}`;
   },
   render(force) {
     if (this.st.mode === 'brief') {
       $('#root').innerHTML = this.briefHtml();
       const el = $('.p-panel');
-      requestAnimationFrame(() => api.panelSize({ w: 340, h: Math.ceil(el.scrollHeight) + 12 }));
-      $('[data-brief-ok]')?.focus({ preventScroll: true });
+      setTimeout(() => api.panelSize({ w: 340, h: Math.ceil(el.scrollHeight) + 12 }), 0);   // 숨은 창에서는 requestAnimationFrame이 멈춰서 창이 안 떴어요
+      ($('[data-brief-yes]') || $('[data-brief-ok]'))?.focus({ preventScroll: true });
       return;
     }
     const d = data;
@@ -229,15 +284,15 @@ const Panel = {
     const ext = this.ext || { count: 0 };
     const focused = a && a.name === 'q';
     $('#root').innerHTML = `<div class="p-panel"><header><strong>${esc(this.st.name)} · ${title}</strong><span><button type="button" data-to-widget title="위젯으로 보기" aria-label="위젯으로 보기">▦</button><button type="button" data-open-app title="교무수첩 열기" aria-label="교무수첩 열기">⤢</button><button type="button" data-close title="닫기 (Esc)" aria-label="닫기">×</button></span></header>
-      <form class="p-ask" data-ask><input name="q" value="${esc(this.q)}" placeholder="물어보기: 교무실 번호, 김민지 선생님…" autocomplete="off" maxlength="80"><button aria-label="찾기">🔍</button></form>
-      ${this.answerHtml()}<p id="pNote" class="m-empty" hidden></p>${body}
-      <footer class="p-foot">${seen.length ? `<small title="오늘 확인한 브리핑">✔ 브리핑 확인: ${seen.map(x => `${esc(x.title)} ${esc(x.at)}`).join(' · ')}</small>` : ''}<small>📒 내선번호 ${ext.count ? `${ext.count}개${ext.file ? ` (${esc(ext.file)})` : ''}` : '없음'} <button type="button" class="p-link" data-ext-import>${ext.count ? '다시 불러오기' : '파일 불러오기'}</button>${ext.count ? ' <button type="button" class="p-link" data-ext-clear>지우기</button>' : ''}</small></footer></div>`;
+      <form class="p-ask" data-ask><input name="q" value="${esc(this.q)}" placeholder="물어보기: 교무실 번호, 급식, 다음 수업, 연수…" autocomplete="off" maxlength="80"><button aria-label="찾기">🔍</button></form>
+      ${this.answerHtml()}<p id="pNote" class="m-empty" ${this.note && Date.now() < this.note.until ? '' : 'hidden'}>${esc(this.note && Date.now() < this.note.until ? this.note.text : '')}</p>${body}
+      <footer class="p-foot">${seen.length ? `<small title="오늘 확인한 브리핑">✔ 브리핑 확인: ${seen.map(x => `${esc(x.title)} ${esc(x.at)}`).join(' · ')}</small>` : ''}<small>📒 내선번호 ${ext.count ? `${ext.count}개${ext.file ? ` (${esc(ext.file)})` : ''}` : '없음'} <button type="button" class="p-link" data-ext-import>${ext.count ? '다시 불러오기' : '파일 불러오기'}</button> <button type="button" class="p-link" data-ext-template>양식 받기</button>${ext.count ? ' <button type="button" class="p-link" data-ext-clear>지우기</button>' : ''}</small></footer></div>`;
     wireItems($('#root'));
-    const f = $('form[data-ask]');
-    f.onsubmit = e => { e.preventDefault(); this.ask(f.q.value); };
-    let t; f.q.oninput = () => { clearTimeout(t); t = setTimeout(() => { if (f.q.value.trim().length >= 2) this.ask(f.q.value); }, 350); };
+    const f = $('form[data-ask]'), qi = f.querySelector('input[name="q"]');
+    f.onsubmit = e => { e.preventDefault(); this.ask(qi.value); };
+    let t; qi.oninput = () => { clearTimeout(t); t = setTimeout(() => { if (qi.value.trim().length >= 2) this.ask(qi.value); }, 350); };
     const el = $('.p-panel');
-    requestAnimationFrame(() => api.panelSize({ w: 340, h: Math.ceil(el.scrollHeight) + 12 }));
+    setTimeout(() => api.panelSize({ w: 340, h: Math.ceil(el.scrollHeight) + 12 }), 0);   // 숨은 창에서는 requestAnimationFrame이 멈춰서 창이 안 떴어요
     // 쓰던 칸에 그대로 이어서 쓸 수 있게 포커스를 돌려줘요(처음 열 때는 물어보기 칸)
     const back = a && a.name === 't' && a.closest('form[data-add]') ? $('#root form[data-add="task"] input') : $('#root input[name="q"]');
     if (back) { back.focus({ preventScroll: true }); if (focused || this.q) back.setSelectionRange(back.value.length, back.value.length); }

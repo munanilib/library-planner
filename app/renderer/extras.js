@@ -5,7 +5,7 @@ window.Extras = (() => {
   let lock = null;
   const ITEM_LABELS = { classes: '오늘 시간표', today: '할 일·일정', meal: '급식', memo: '메모', alarms: '다음 알람' };
   const LAYOUT_LABELS = { single: '단일 (탭으로 넘기기)', horizontal: '가로로 나란히', vertical: '세로로 쌓기', quad: '4분할' };
-  const BUBBLE_LABELS = { morning: '아침 브리핑 (첫 수업 30분 전)', class: '수업 5분 전', meal: '점심 메뉴', due: '남은 할 일 (15:30)', alarm: '알람' };
+  const BUBBLE_LABELS = { morning: '아침 브리핑 (첫 수업 30분 전)', class: '수업 5분 전', meal: '점심 메뉴', due: '남은 할 일 (15:30)', alarm: '알람', training: '연수 (한 달 전 · 당일)', deadline: '공문·제출 마감 (미리 · 당일 · 지나면)' };
   const opt = (map, cur) => Object.entries(map).map(([k, l]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
 
   /* ---- PIN 잠금 ---- */
@@ -146,7 +146,7 @@ window.Extras = (() => {
     box.innerHTML = '<p class="ex-help">아이콘 모드에서 퇴근 1시간 전부터 타이머가 나오고, 퇴근 시간에 <b>퇴근하기</b> 버튼이 생겨요.</p>'
       + '<div class="pet-switches">' + sw('enabled', '퇴근 이벤트 켜기') + '</div>'
       + '<div class="aw-days">' + AW_DAYS.map(([d, l]) => { const x = aw.days[d]; return '<label class="aw-day ' + (x.on ? '' : 'off') + '"><input type="checkbox" data-aw-day="' + d + '" ' + (x.on ? 'checked' : '') + '> <b>' + l + '</b> <input type="time" class="ui-input" data-aw-start="' + d + '" value="' + x.start + '" aria-label="' + l + '요일 출근"> ~ <input type="time" class="ui-input" data-aw-end="' + d + '" value="' + x.end + '" aria-label="' + l + '요일 퇴근"></label>'; }).join('') + '</div>'
-      + '<div class="ex-field ex-wide"><span>타이머에 올라갈 캐릭터 <small>(최대 2종)</small></span><div class="aw-pick">' + chars.map(c => '<button type="button" class="aw-pet ' + c.style + ' ' + (!aw.random && aw.participants.includes(c.id) ? 'on' : '') + '" data-aw-pick="' + c.id + '" aria-pressed="' + (!aw.random && aw.participants.includes(c.id)) + '" title="' + esc(c.name) + '"><img src="' + esc(c.image) + '" alt=""><b>' + esc(c.name) + '</b></button>').join('') + '</div></div>'
+      + '<div class="ex-field ex-wide"><span>타이머에 올라갈 캐릭터 <small>(최대 2종 · 바탕화면에 있는 캐릭터만, 없으면 바탕화면 캐릭터가 올라가요)</small></span><div class="aw-pick">' + chars.map(c => '<button type="button" class="aw-pet ' + c.style + ' ' + (!aw.random && aw.participants.includes(c.id) ? 'on' : '') + '" data-aw-pick="' + c.id + '" aria-pressed="' + (!aw.random && aw.participants.includes(c.id)) + '" title="' + esc(c.name) + '"><img src="' + esc(c.image) + '" alt=""><b>' + esc(c.name) + '</b></button>').join('') + '</div></div>'
       + '<details class="ex-more" data-more="awmore"' + (open.awmore ? ' open' : '') + '><summary>세부 설정</summary>'
       + '<div class="pet-switches">' + sw('overtime', '야근 타이머', '5분 지나면 +00:05:00부터') + sw('skipHolidays', '공휴일·휴업일 쉬기') + sw('random', '날마다 무작위 1종') + sw('sound', '효과음') + sw('speech', '말풍선') + sw('effects', '축하·야근 효과') + '</div>'
       + '<div class="ex-field ex-wide"><span>따로 쉬는 날</span><div class="pet-list">' + aw.offDates.map(d => '<span class="pet-chip">' + esc(d) + '<button type="button" class="pet-x" data-aw-offdel="' + esc(d) + '" aria-label="' + esc(d) + ' 빼기">×</button></span>').join('') + '<input type="date" class="ui-input" id="exAwOffDate" aria-label="쉬는 날"><button type="button" class="ghost" id="exAwOffAdd">＋ 추가</button></div></div>'

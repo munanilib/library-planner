@@ -63,7 +63,7 @@ function createAfterwork({ prefs, savePrefs, pets, rendererDir, preload, holiday
     if (ev.clickedAt === null) ev.target = t.target;     // 설정을 바꾸면 바로 반영
     return ev;
   }
-  function participants(evNow) { return core.participantsFor(aw(), evNow.eventId, charIds()); }
+  function participants(evNow) { return core.pickParticipants(aw(), evNow.eventId, [...new Set(prefs().pet.list.map(e => e.character))], charIds()); }
   function finish(evNow) {
     const a = aw();
     if (a.after === 'hide' && !test) {   // 미리보기는 숨기지 않아요
